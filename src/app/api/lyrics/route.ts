@@ -7,10 +7,15 @@ export async function POST(request: NextRequest) {
       prompt?: string;
       style?: string;
       instrumental?: boolean;
+      extendFrom?: {
+        title: string;
+        style: string;
+        lyrics: string;
+      };
     };
 
     const prompt = body.prompt?.trim() || "";
-    if (!prompt && !body.style?.trim()) {
+    if (!prompt && !body.style?.trim() && !body.extendFrom) {
       return NextResponse.json(
         { error: "Mohon isi ide lagu atau gaya musik terlebih dahulu." },
         { status: 400 }
@@ -18,9 +23,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await generateLyricsAndMetadata({
-      prompt: prompt || `Lagu bergaya ${body.style}`,
+      prompt:
+        prompt ||
+        (body.extendFrom
+          ? `Lanjutan lagu ${body.extendFrom.title}`
+          : `Lagu bergaya ${body.style}`),
       style: body.style,
       instrumental: Boolean(body.instrumental),
+      extendFrom: body.extendFrom,
     });
 
     return NextResponse.json({

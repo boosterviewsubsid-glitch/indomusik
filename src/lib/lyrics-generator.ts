@@ -5,71 +5,96 @@ interface GenerateLyricsInput {
   prompt: string;
   style?: string;
   instrumental?: boolean;
+  extendFrom?: {
+    title: string;
+    style: string;
+    lyrics: string;
+  };
 }
 
 const FALLBACK_TEMPLATES: Array<{
   keywords: string[];
   stylePrompt: string;
   titlePrefix: string;
-  verses: [string, string];
+  intro: string;
+  verse1: string;
+  preChorus: string;
   chorus: string;
+  verse2: string;
   bridge: string;
+  outro: string;
 }> = [
   {
     keywords: ["hujan", "rindu", "sedih", "malam", "kenangan", "galau", "senja"],
     stylePrompt:
-      "Indonesian sad pop ballad, warm acoustic piano, lush strings, emotional male vocal, slow 72 BPM, studio reverb",
+      "Indonesian Acoustic Pop Ballad, melancholic and intimate, 72 BPM, warm grand piano, lush cinematic strings, soft fingerpicked guitar, emotional breathy male vocals, studio hall reverb",
     titlePrefix: "Jejak Rindu di",
-    verses: [
+    intro: "(Alunan piano lembut dan gesekan biola menyayat hati)",
+    verse1:
       "Langit kelabu menyimpan ribuan cerita\nRintik hujan mengetuk jendela kamarku\nSemua bayanganmu kembali menyapa\nDi dalam sunyi yang memeluk waktuku",
-      "Kucoba melangkah menjauh dari bayangmu\nNamun setiap sudut kota masih menyebut namamu\nBiarlah melodi ini menjadi saksi bisu\nBetapa dalamnya rasa yang pernah ada untukmu",
-    ],
+    preChorus:
+      "Dan setiap detik terasa semakin pelan\nMengingat janji yang pernah kita ucapkan",
     chorus:
       "Andai waktu bisa kuputar kembali\nTakkan kubiarkan senyummu pergi\nMeski kini kita berbeda arah dan mimpi\nNamamu tetap abadi di dalam hati",
+    verse2:
+      "Kucoba melangkah menjauh dari bayangmu\nNamun setiap sudut kota masih menyebut namamu\nBiarlah melodi ini menjadi saksi bisu\nBetapa dalamnya rasa yang pernah ada untukmu",
     bridge:
       "Biarkan angin malam membawa doa ini\nSemoga bahagiamu selalu terjaga di sana",
+    outro: "Hingga hujan reda... namamu tetap ada...",
   },
   {
     keywords: ["koplo", "dangdut", "goyang", "pesta", "joget", "malam minggu", "pantura"],
     stylePrompt:
-      "Energetic Indonesian Dangdut Koplo, punchy kendang percussion, groovy electric bass, bright brass, upbeat 136 BPM, festive vocal",
+      "Modern Indonesian Dangdut Koplo, festive and high-energy, 136 BPM, punchy kendang ketipung, driving electric bass, bright brass stabs, electric guitar riffs, powerful cheerful vocals",
     titlePrefix: "Irama Goyang",
-    verses: [
+    intro: "(Tabuhan kendang pembuka dan hentakan bass yang membakar semangat)",
+    verse1:
       "Lepaskan penat setelah seminggu bekerja\nSaatnya berkumpul bersama kawan semua\nDengar alunan kendang mulai berbunyi\nBikin kaki tak tahan untuk menari",
-      "Lampu warna-warni menerangi panggung malam\nSemua tersenyum tak ada lagi yang muram\nIkuti ketukan bass yang menghentak dada\nKita rayakan hidup dengan penuh tawa",
-    ],
+    preChorus:
+      "Angkat tanganmu ke udara sekarang\nIkuti irama sampai hati terasa lapang!",
     chorus:
       "Ayo goyang bersama sampai pagi menjelang\nLupakan masalah biar hati jadi tenang\nTepuk tangan ikuti irama koplo kita\nMalam ini milik kita semua!",
+    verse2:
+      "Lampu warna-warni menerangi panggung malam\nSemua tersenyum tak ada lagi yang muram\nIkuti ketukan bass yang menghentak dada\nKita rayakan hidup dengan penuh tawa",
     bridge:
       "Dari Sabang sampai Merauke bersatu dalam nada\nSatu irama, satu rasa, kita gembira!",
+    outro: "Terus bergoyang hingga fajar menyapa!",
   },
   {
     keywords: ["lofi", "santai", "kopi", "belajar", "fokus", "chill", "tenang"],
     stylePrompt:
-      "Lo-fi chill beats, warm Rhodes electric piano, soft vinyl crackle, mellow boom bap drums, relaxed 80 BPM, instrumental mood",
+      "Indonesian Lo-Fi Chillhop & Neo-Soul, cozy and nostalgic, 80 BPM, warm Rhodes electric piano, subtle vinyl crackle, mellow boom-bap drums, deep round bass, soft airy vocals",
     titlePrefix: "Secangkir Kopi &",
-    verses: [
+    intro: "(Suara rintik hujan halus dan akor Rhodes yang hangat)",
+    verse1:
       "Pagi yang tenang di balik jendela kaca\nAroma kopi hangat menyapa ruang jiwa\nTak ada terburu-buru mengejar dunia\nCukup bernapas dan menikmati suasana",
-      "Lembaran catatan terbuka di atas meja\nDentingan piano pelan menenangkan kepala\nSetiap detik mengalir lembut tanpa beban\nMenyambut hari esok yang penuh impian",
-    ],
+    preChorus:
+      "Waktu berjalan lembut tanpa perlu tergesa\nMenemukan damai dalam jeda yang sederhana",
     chorus:
       "Mengalir pelan bagai awan di langit biru\nTenangkan pikiran, temukan damai di hatimu\nDalam irama santai kita terus melaju\nMenyambut hari esok yang penuh restu",
+    verse2:
+      "Lembaran catatan terbuka di atas meja\nDentingan piano pelan menenangkan kepala\nSetiap detik mengalir lembut tanpa beban\nMenemani langkah menuju impian",
     bridge:
       "Tutup mata sejenak, rasakan hening yang indah\nSemua akan baik-baik saja pada waktunya",
+    outro: "(Rhodes perlahan memudar bersama suara hujan...)",
   },
   {
     keywords: ["rock", "semangat", "api", "juang", "mimpi", "bebas", "energi"],
     stylePrompt:
-      "Modern alternative rock, crunchy distorted electric guitars, driving live drums, anthemic male vocal, energetic 128 BPM",
+      "Modern Indonesian Alternative Rock, anthemic and uplifting, 128 BPM, crunchy overdriven electric guitars, driving live acoustic drums, tight bassline, powerful gritty male vocals",
     titlePrefix: "Menembus Batas",
-    verses: [
+    intro: "(Riff gitar elektrik distorsi dan gebukan drum yang bertenaga)",
+    verse1:
       "Jalan terjal takkan pernah menghentikan langkah\nBadai datang hanya membuat kita makin gagah\nNyalakan api di dalam dada yang membara\nSaatnya dunia mendengar suara kita",
-      "Bukan tentang seberapa sering kita terjatuh\nTapi bagaimana kita bangkit dan tetap utuh\nPegang erat mimpi yang selalu kau perjuangkan\nHari ini adalah awal kemenangan",
-    ],
+    preChorus:
+      "Jangan pernah menoleh ke belakang lagi\nSaatnya kita terbang tinggi menantang hari!",
     chorus:
       "Kita berlari menembus batas langit tinggi!\nTakkan menyerah walau rintangan menghalangi\nSuarakan nada kebebasan dari dalam hati\nKita bersinar terang hari ini!",
+    verse2:
+      "Bukan tentang seberapa sering kita terjatuh\nTapi bagaimana kita bangkit dan tetap utuh\nPegang erat mimpi yang selalu kau perjuangkan\nHari ini adalah awal kemenangan",
     bridge:
       "Dengar detak jantung yang tak pernah padam\nKita lahir untuk menaklukkan malam!",
+    outro: "Kita bersinar... takkan pernah padam!",
   },
 ];
 
@@ -81,17 +106,63 @@ function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult 
     ) || {
       stylePrompt:
         input.style?.trim() ||
-        "Modern Indonesian Pop, acoustic guitar, warm synth pad, clean drums, expressive vocal, 105 BPM",
+        "Modern Indonesian Pop R&B, warm and uplifting, 102 BPM, clean acoustic guitar, lush synth pads, crisp groove drums, expressive crystal-clear vocals, polished studio mix",
       titlePrefix: "Melodi Tentang",
-      verses: [
-        `Di bawah langit Nusantara yang luas membentang\nKuukir cerita tentang ${input.prompt.slice(0, 45) || "perjalanan kita"}\nSetiap nada membawa harapan yang baru\nMenyinari hari-hari yang terus melaju`,
-        "Langkah demi langkah kita lalui bersama\nMenyimpan tawa di sela cerita duka\nMusik menjadi bahasa paling jujur di dunia\nMenyatukan hati dalam satu irama",
-      ],
+      intro: "(Alunan gitar akustik dan synth pad yang hangat)",
+      verse1: `Di bawah langit Nusantara yang luas membentang\nKuukir cerita tentang ${input.prompt.slice(0, 45) || "perjalanan kita"}\nSetiap nada membawa harapan yang baru\nMenyinari hari-hari yang terus melaju`,
+      preChorus:
+        "Perlahan rasa ini tumbuh semakin nyata\nMenghidupkan setiap mimpi di dalam dada",
       chorus:
         "Bernyanyilah bersama mengikuti alunan nada\nBiarkan melodi ini menyentuh relung jiwa\nTakkan pudar kenangan yang telah tercipta\nIndo Musik menemani setiap kisah kita",
+      verse2:
+        "Langkah demi langkah kita lalui bersama\nMenyimpan tawa di sela cerita duka\nMusik menjadi bahasa paling jujur di dunia\nMenyatukan hati dalam satu irama",
       bridge:
         "Pejamkan mata dan rasakan getaran harmoni\nSemua rasa indah berkumpul di sini",
+      outro: "Mengalun indah hingga akhir hari...",
     };
+
+  if (input.extendFrom) {
+    const baseTitle = input.extendFrom.title.replace(/\s*\(Lanjutan.*\)$/i, "");
+    const title = `${baseTitle} (Lanjutan)`;
+    const finalStylePrompt = (
+      input.style?.trim() ||
+      input.extendFrom.style ||
+      matched.stylePrompt
+    ).slice(0, 280);
+
+    if (input.instrumental) {
+      return {
+        title: `${title} - Instrumental`,
+        stylePrompt: finalStylePrompt,
+        lyrics: "",
+        source: "fallback",
+      };
+    }
+
+    const lyrics = `[Instrumental Break - Smooth Transition]
+
+[Verse 2 - Warm Vocals]
+${matched.verse2}
+
+[Pre-Chorus - Rising Tension]
+${matched.preChorus}
+
+[Chorus - Powerful, Full Band]
+${matched.chorus}
+
+[Bridge - Emotional Climax]
+${matched.bridge}
+
+[Outro - Fade Out]
+${matched.outro}`;
+
+    return {
+      title,
+      stylePrompt: finalStylePrompt,
+      lyrics,
+      source: "fallback",
+    };
+  }
 
   const cleanTopic = input.prompt
     .replace(/[^\w\s]/g, "")
@@ -107,7 +178,7 @@ function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult 
 
   const finalStylePrompt = (input.style?.trim() || matched.stylePrompt).slice(
     0,
-    250
+    280
   );
 
   if (input.instrumental) {
@@ -119,24 +190,31 @@ function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult 
     };
   }
 
-  const lyrics = `[Verse 1]
-${matched.verses[0]}
+  const lyrics = `[Intro - Melodic Piano]
+${matched.intro}
 
-[Chorus]
+[Verse 1 - Warm Vocals]
+${matched.verse1}
+
+[Pre-Chorus - Rising Tension]
+${matched.preChorus}
+
+[Chorus - Powerful, Full Band]
 ${matched.chorus}
 
-[Verse 2]
-${matched.verses[1]}
+[Instrumental Break]
 
-[Bridge]
+[Verse 2 - Dynamic Groove]
+${matched.verse2}
+
+[Bridge - Emotional Climax]
 ${matched.bridge}
 
-[Chorus]
+[Chorus - Grand Finale]
 ${matched.chorus}
 
-[Outro]
-Mengalun lembut hingga ujung malam...
-${title}`;
+[Outro - Fade Out]
+${matched.outro}`;
 
   return {
     title,
@@ -147,13 +225,13 @@ ${title}`;
 }
 
 /**
- * Menghasilkan judul lagu, stylePrompt (Bahasa Inggris <= 250 karakter untuk MiniMax Music 2.0),
- * dan lirik terstruktur menggunakan Gemini 2.5 Flash dengan fallback lokal cerdas.
+ * Menghasilkan judul lagu, stylePrompt (Bahasa Inggris kaya detail produksi <= 280 karakter),
+ * dan lirik bermetatags musikal profesional menggunakan Gemini 2.5 Flash dengan fallback lokal.
  */
 export async function generateLyricsAndMetadata(
   input: GenerateLyricsInput
 ): Promise<LyricsGenerationResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   const promptText =
     input.prompt?.trim() || "Lagu pop Indonesia tentang harapan dan cinta";
 
@@ -171,17 +249,31 @@ export async function generateLyricsAndMetadata(
       },
     });
 
+    const extendContext = input.extendFrom
+      ? `\nYou are EXTENDING an existing song titled "${input.extendFrom.title}" (style: "${input.extendFrom.style}").
+Previous lyrics context:\n"""\n${input.extendFrom.lyrics.slice(0, 800)}\n"""\nGenerate a seamless continuation starting with [Instrumental Break] or [Verse 2 - ...], progressing through [Bridge - ...] and [Chorus - ...], and ending with [Outro - Fade Out]. Keep the title as "${input.extendFrom.title.replace(/\s*\(Lanjutan.*\)$/i, "")} (Lanjutan)".`
+      : "";
+
     const systemInstruction = input.instrumental
-      ? `You are a professional music producer. Based on the user's song idea, output a valid JSON object with exact keys:
+      ? `You are a Grammy-level music producer. Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
-- "stylePrompt": Concise description in ENGLISH of genre, instruments, tempo (BPM), and mood, strictly under 250 characters (optimal for MiniMax Music 2.0). Do NOT mention vocals since this is instrumental.
-- "lyrics": empty string "".
+- "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, primary instruments, arrangement texture, and mood/atmosphere (strictly under 280 characters, optimal for MiniMax Music). Do NOT mention vocals because this is instrumental.
+- "lyrics": empty string "".${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`
-      : `You are a professional Indonesian songwriter and music producer. Based on the user's song idea, output a valid JSON object with exact keys:
+      : `You are a Grammy-level Indonesian songwriter and music producer (like Suno/Udio prompt engineer). Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
-- "stylePrompt": Concise description in ENGLISH of genre, instruments, tempo (BPM), and vocal type (e.g., "Indonesian pop ballad, acoustic guitar, warm piano, emotional female vocal, 85 BPM"), strictly under 250 characters so it is optimal for MiniMax Music 2.0.
-- "lyrics": Full Indonesian song lyrics neatly structured with section tags [Verse 1], [Chorus], [Verse 2], [Bridge], [Outro].
+- "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, key instruments, vocal character (gender, tone, delivery), and mood/atmosphere (e.g., "Indonesian Acoustic Pop Ballad, warm and nostalgic, 82 BPM, fingerpicked acoustic guitar, grand piano, lush strings, expressive silky male vocals, polished studio mix"), strictly under 280 characters.
+- "lyrics": Full Indonesian song lyrics with professional musical metatags on every section, such as:
+  [Intro - Melodic Piano]
+  [Verse 1 - Warm Vocals]
+  [Pre-Chorus - Rising Tension]
+  [Chorus - Powerful, Full Band]
+  [Instrumental Break]
+  [Verse 2 - Dynamic Groove]
+  [Bridge - Emotional Climax]
+  [Outro - Fade Out]
+  Place each metatag on its own line.${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`;
 
@@ -199,7 +291,7 @@ Preferred style (optional): "${input.style || "any"}"`;
 
     return {
       title: parsed.title.trim(),
-      stylePrompt: parsed.stylePrompt.trim().slice(0, 250),
+      stylePrompt: parsed.stylePrompt.trim().slice(0, 280),
       lyrics: input.instrumental ? "" : (parsed.lyrics || "").trim(),
       source: "gemini",
     };

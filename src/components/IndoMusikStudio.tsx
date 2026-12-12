@@ -46,6 +46,8 @@ export function IndoMusikStudio() {
   const [loadingSongs, setLoadingSongs] = useState(true);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("semua");
   const [lyricsSong, setLyricsSong] = useState<Song | null>(null);
+  const [extendTarget, setExtendTarget] = useState<Song | null>(null);
+  const [studioKey, setStudioKey] = useState(0);
   const [banner, setBanner] = useState<{
     type: "info" | "error" | "success";
     text: string;
@@ -325,6 +327,10 @@ export function IndoMusikStudio() {
         setSongs((prev) => [data.song!, ...prev]);
       }
 
+      if (payload.parentSongId) {
+        setExtendTarget(null);
+      }
+
       setBanner({
         type: "info",
         text: data.simulated
@@ -420,6 +426,16 @@ export function IndoMusikStudio() {
         text: err instanceof Error ? err.message : "Gagal menghapus lagu.",
       });
     }
+  };
+
+  const handleExtendSong = (song: Song) => {
+    setExtendTarget(song);
+    setStudioKey((k) => k + 1);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setBanner({
+      type: "info",
+      text: `Siap melanjutkan lagu "${song.title}". Sesuaikan lirik atau klik "AI Lanjutkan Lirik" di panel kiri.`,
+    });
   };
 
   // Salin Link Lagu (Share)
@@ -557,8 +573,11 @@ export function IndoMusikStudio() {
       >
         {/* Panel Kiri: Create Studio */}
         <CreateStudioPanel
+          key={studioKey}
           isGenerating={isGenerating}
           points={user.points}
+          extendTarget={extendTarget}
+          onCancelExtend={() => setExtendTarget(null)}
           onGenerateSong={handleGenerateSong}
         />
 
@@ -663,6 +682,7 @@ export function IndoMusikStudio() {
                   isFavorited={song.favoritedBy.includes(user.uid)}
                   onPlayToggle={playSong}
                   onOpenLyrics={setLyricsSong}
+                  onExtend={handleExtendSong}
                   onToggleFavorite={handleToggleFavorite}
                   onDelete={handleDeleteSong}
                   onDownload={handleDownload}

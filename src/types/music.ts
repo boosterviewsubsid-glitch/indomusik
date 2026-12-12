@@ -1,4 +1,5 @@
 export type SongStatus = "processing" | "completed" | "failed";
+export type MusicQuality = "standard" | "pro";
 
 export interface Song {
   id: string;
@@ -15,6 +16,11 @@ export interface Song {
   coverAccent: string;
   duration: number;
   favoritedBy: string[];
+  quality?: MusicQuality;
+  modelId?: string;
+  costPoints?: number;
+  parentSongId?: string;
+  parentSongTitle?: string;
   externalId?: string;
   errorMessage?: string;
   createdAt: string;
@@ -47,5 +53,31 @@ export const MUSIC_STYLE_TAGS = [
   "Ballad Sedih",
 ] as const;
 
-export const GENERATION_COST_POINTS = 10;
+export const QUALITY_CONFIG: Record<
+  MusicQuality,
+  {
+    label: string;
+    badge: string;
+    description: string;
+    costPoints: number;
+    modelId: string;
+  }
+> = {
+  standard: {
+    label: "Standard",
+    badge: "MiniMax v2",
+    description: "Cepat & seimbang untuk sketsa dan lagu harian",
+    costPoints: 10,
+    modelId: "fal-ai/minimax-music/v2",
+  },
+  pro: {
+    label: "Pro Studio",
+    badge: "Music 3",
+    description: "Vokal ekspresif & aransemen studio kelas atas",
+    costPoints: 25,
+    modelId: "minimax/music-3",
+  },
+};
+
+export const GENERATION_COST_POINTS = QUALITY_CONFIG.standard.costPoints;
 export const INITIAL_FREE_POINTS = 50;

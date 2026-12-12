@@ -3,8 +3,10 @@
 import {
   AlertCircle,
   Clock,
+  Crown,
   Disc3,
   Download,
+  FastForward,
   FileText,
   Heart,
   Loader2,
@@ -21,6 +23,7 @@ interface SongCardProps {
   isFavorited: boolean;
   onPlayToggle: (song: Song) => void;
   onOpenLyrics: (song: Song) => void;
+  onExtend: (song: Song) => void;
   onToggleFavorite: (songId: string) => void;
   onDelete: (songId: string) => void;
   onDownload: (song: Song) => void;
@@ -39,6 +42,7 @@ export function SongCard({
   isFavorited,
   onPlayToggle,
   onOpenLyrics,
+  onExtend,
   onToggleFavorite,
   onDelete,
   onDownload,
@@ -111,6 +115,18 @@ export function SongCard({
           <h3 className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
             {song.title}
           </h3>
+          {song.quality === "pro" && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              <Crown className="h-2.5 w-2.5" />
+              Pro Studio
+            </span>
+          )}
+          {song.parentSongTitle && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/15 px-2 py-0.5 text-[10px] font-medium text-purple-300">
+              <FastForward className="h-2.5 w-2.5" />
+              Lanjutan
+            </span>
+          )}
           {song.instrumental && (
             <span className="rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
               Instrumental
@@ -170,6 +186,18 @@ export function SongCard({
                 <span>Putar</span>
               </>
             )}
+          </button>
+        )}
+
+        {isReady && (
+          <button
+            type="button"
+            onClick={() => onExtend(song)}
+            title="Lanjutkan Lagu (Extend)"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-400/60 hover:bg-purple-500/20"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Lanjutkan (Extend)</span>
           </button>
         )}
 

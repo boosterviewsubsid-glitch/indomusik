@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { fal } from "@fal-ai/client";
+import { createFalClient } from "@fal-ai/client";
 import { resolveRequestUser } from "@/lib/auth-server";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
@@ -11,15 +11,31 @@ import {
   refundPointsAtomic,
   updateSongRecord,
 } from "@/lib/songs-repository";
-import { GENERATION_COST_POINTS, type Song } from "@/types/music";
+import {
+  QUALITY_CONFIG,
+  type MusicQuality,
+  type Song,
+} from "@/types/music";
 
 interface GenerateMusicBody {
   mode?: "simple" | "custom";
+  quality?: MusicQuality;
   prompt?: string;
   title?: string;
   lyrics?: string;
   style?: string;
   instrumental?: boolean;
+  parentSongId?: string;
+  parentSongTitle?: string;
+}
+
+function sanitizeFalCredentials(raw: string | undefined): string {
+  return (raw || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/^FAL_KEY=/i, "")
+    .replace(/^Key\s+/i, "")
+    .trim();
 }
 
 function buildMiniMaxStylePrompt(rawStyle: string): string {
@@ -29,6 +45,36 @@ function buildMiniMaxStylePrompt(rawStyle: string): string {
       ? `${cleaned || "Modern Indonesian Pop"}, high quality studio music production, rich instruments, catchy rhythm, clear vocals`
       : cleaned;
   return enriched.slice(0, 300);
+}
+
+/**
+ * Mengonversi metatags musikal kaya detail (misal "[Intro - Melodic Piano]")
+ * menjadi tag struktur resmi MiniMax Music 3 ("[intro]", "[verse]", "[chorus]", dll.).
+ */
+function normalizeLyricsForMusic3(rawLyrics: string): string {
+  const mappedLines = rawLyrics.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (!/^\[.*\]$/.test(trimmed)) return line;
+
+    const lower = trimmed.toLowerCase();
+    if (lower.includes("intro")) return "[intro]";
+    if (lower.includes("pre-chorus") || lower.includes("pre chorus"))
+      return "[pre-chorus]";
+    if (lower.includes("post-chorus") || lower.includes("post chorus"))
+      return "[post-chorus]";
+    if (lower.includes("chorus") || lower.includes("reff")) return "[chorus]";
+    if (lower.includes("verse") || lower.includes("bait")) return "[verse]";
+    if (lower.includes("bridge")) return "[bridge]";
+    if (lower.includes("instrumental") || lower.includes("break"))
+      return "[instrumental]";
+    if (lower.includes("solo")) return "[solo]";
+    if (lower.includes("outro")) return "[outro]";
+    if (lower.includes("interlude")) return "[interlude]";
+    if (lower.includes("hook")) return "[hook]";
+    return "[verse]";
+  });
+
+  return mappedLines.join("\n").slice(0, 3500);
 }
 
 function extractFalErrorMessage(err: unknown): string {
@@ -80,7 +126,7 @@ function extractFalErrorMessage(err: unknown): string {
 
 export async function POST(request: NextRequest) {
   let userUid = "guest-demo";
-  let pointsDeducted = false;
+  let pointsDeducted = 0;
 
   try {
     const user = await resolveRequestUser(request);
@@ -88,6 +134,9 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as GenerateMusicBody;
     const mode = body.mode === "custom" ? "custom" : "simple";
+    const quality: MusicQuality = body.quality === "pro" ? "pro" : "standard";
+    const qualityMeta = QUALITY_CONFIG[quality];
+    const costPoints = qualityMeta.costPoints;
     const instrumental = Boolean(body.instrumental);
 
     if (mode === "simple" && !body.prompt?.trim()) {
@@ -104,19 +153,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Potong 10 poin secara transaksi atomik sebelum memproses
+    // Potong poin (10 untuk Standard, 25 untuk Pro Studio) secara transaksi atomik
     let remainingPoints: number;
     try {
-      remainingPoints = await deductPointsAtomic(
-        user.uid,
-        GENERATION_COST_POINTS
-      );
-      pointsDeducted = true;
+      remainingPoints = await deductPointsAtomic(user.uid, costPoints);
+      pointsDeducted = costPoints;
     } catch (err) {
       if (err instanceof Error && err.message === "INSUFFICIENT_POINTS") {
         return NextResponse.json(
           {
-            error: `Saldo poin tidak mencukupi. Dibutuhkan ${GENERATION_COST_POINTS} poin untuk membuat lagu.`,
+            error: `Saldo poin tidak mencukupi. Dibutuhkan ${costPoints} poin untuk mode ${qualityMeta.label}.`,
           },
           { status: 402 }
         );
@@ -127,7 +173,7 @@ export async function POST(request: NextRequest) {
     let finalTitle = body.title?.trim() || "";
     let finalStyle =
       body.style?.trim() ||
-      "Modern Indonesian Pop, acoustic guitar, warm synth, expressive vocal, 105 BPM";
+      "Modern Indonesian Pop, warm acoustic guitar, lush synth pads, expressive clear vocals, 105 BPM";
     let finalLyrics = instrumental ? "" : body.lyrics?.trim() || "";
 
     // Jika Simple Mode dipilih, otomatis generate lirik & stylePrompt terlebih dahulu
@@ -161,15 +207,20 @@ export async function POST(request: NextRequest) {
       audioUrl: null,
       coverGradient: palette.gradient,
       coverAccent: palette.accent,
-      duration: 18,
+      duration: quality === "pro" ? 30 : 18,
       favoritedBy: [],
+      quality,
+      modelId: qualityMeta.modelId,
+      costPoints,
+      ...(body.parentSongId ? { parentSongId: body.parentSongId } : {}),
+      ...(body.parentSongTitle ? { parentSongTitle: body.parentSongTitle } : {}),
       createdAt: now,
       updatedAt: now,
     };
 
     await createSongRecord(newSong);
 
-    const falApiKey = (process.env.FAL_AI || "").trim();
+    const falApiKey = sanitizeFalCredentials(process.env.FAL_AI);
     const appUrl = (
       process.env.NEXT_PUBLIC_APP_URL ||
       request.nextUrl.origin ||
@@ -180,20 +231,31 @@ export async function POST(request: NextRequest) {
     )}&userId=${encodeURIComponent(user.uid)}`;
 
     if (falApiKey) {
-      // Konfigurasi @fal-ai/client dan kirim job ke fal-ai/minimax-music/v2
       try {
-        fal.config({ credentials: (process.env.FAL_AI || "").trim() });
-
+        const falClient = createFalClient({ credentials: falApiKey });
         const falPrompt = buildMiniMaxStylePrompt(finalStyle);
-        const falLyricsPrompt = instrumental
-          ? "[Instrumental]"
-          : (finalLyrics || finalTitle).slice(0, 3000);
 
-        const queueResult = await fal.queue.submit("fal-ai/minimax-music/v2", {
-          input: {
-            prompt: falPrompt,
-            lyrics_prompt: falLyricsPrompt,
-          },
+        const queueInput: Record<string, unknown> =
+          quality === "pro"
+            ? {
+                prompt: falPrompt,
+                ...(instrumental
+                  ? {}
+                  : {
+                      lyrics: normalizeLyricsForMusic3(
+                        finalLyrics || finalTitle
+                      ),
+                    }),
+              }
+            : {
+                prompt: falPrompt,
+                lyrics_prompt: instrumental
+                  ? "[Instrumental]"
+                  : (finalLyrics || finalTitle).slice(0, 3000),
+              };
+
+        const queueResult = await falClient.queue.submit(qualityMeta.modelId, {
+          input: queueInput,
           webhookUrl,
         });
 
@@ -203,18 +265,19 @@ export async function POST(request: NextRequest) {
         }
       } catch (providerErr) {
         const falErrorDetail = extractFalErrorMessage(providerErr);
-        console.error("[API /api/music/generate] fal.ai gagal:", falErrorDetail, providerErr);
+        console.error(
+          "[API /api/music/generate] fal.ai gagal:",
+          falErrorDetail,
+          providerErr
+        );
         await updateSongRecord(songId, {
           status: "failed",
-          errorMessage: `${falErrorDetail} (10 poin dikembalikan)`,
+          errorMessage: `${falErrorDetail} (${costPoints} poin dikembalikan)`,
         });
-        const refundedPoints = await refundPointsAtomic(
-          user.uid,
-          GENERATION_COST_POINTS
-        );
+        const refundedPoints = await refundPointsAtomic(user.uid, costPoints);
         return NextResponse.json(
           {
-            error: `Gagal memproses musik — ${falErrorDetail}. Poin Anda (10 poin) telah dikembalikan.`,
+            error: `Gagal memproses musik — ${falErrorDetail}. Poin Anda (${costPoints} poin) telah dikembalikan.`,
             detail: falErrorDetail,
             points: refundedPoints,
           },
@@ -247,8 +310,8 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
-    if (pointsDeducted) {
-      await refundPointsAtomic(userUid, GENERATION_COST_POINTS).catch(() => {});
+    if (pointsDeducted > 0) {
+      await refundPointsAtomic(userUid, pointsDeducted).catch(() => {});
     }
     console.error("[API /api/music/generate] Error:", error);
     return NextResponse.json(

@@ -116,17 +116,19 @@ export async function POST(request: NextRequest) {
       Boolean(body.error) ||
       !isOk;
 
+    const refundAmount = song.costPoints || GENERATION_COST_POINTS;
+
     if (isFailed) {
       await updateSongRecord(songId, {
         status: "failed",
         errorMessage:
           body.error || "Generasi musik fal.ai gagal diproses.",
       });
-      await refundPointsAtomic(targetUserId, GENERATION_COST_POINTS);
+      await refundPointsAtomic(targetUserId, refundAmount);
       return NextResponse.json({
         received: true,
         status: "failed",
-        refunded: GENERATION_COST_POINTS,
+        refunded: refundAmount,
       });
     }
 
@@ -136,7 +138,7 @@ export async function POST(request: NextRequest) {
         status: "failed",
         errorMessage: "URL audio tidak ditemukan pada payload webhook fal.ai.",
       });
-      await refundPointsAtomic(targetUserId, GENERATION_COST_POINTS);
+      await refundPointsAtomic(targetUserId, refundAmount);
       return NextResponse.json(
         { error: "URL audio tidak ditemukan, poin dikembalikan." },
         { status: 400 }

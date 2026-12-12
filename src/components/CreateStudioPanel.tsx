@@ -2,43 +2,95 @@
 
 import { useState } from "react";
 import {
+  Crown,
   Disc3,
+  FastForward,
   Loader2,
   MicOff,
   Sliders,
   Sparkles,
   Wand2,
+  X,
+  Zap,
 } from "lucide-react";
-import { GENERATION_COST_POINTS, MUSIC_STYLE_TAGS } from "@/types/music";
+import {
+  MUSIC_STYLE_TAGS,
+  QUALITY_CONFIG,
+  type MusicQuality,
+  type Song,
+} from "@/types/music";
 
 export interface CreateSongPayload {
   mode: "simple" | "custom";
+  quality: MusicQuality;
   prompt: string;
   title: string;
   lyrics: string;
   style: string;
   instrumental: boolean;
+  parentSongId?: string;
+  parentSongTitle?: string;
 }
 
 interface CreateStudioPanelProps {
   isGenerating: boolean;
   points: number;
+  extendTarget: Song | null;
+  onCancelExtend: () => void;
   onGenerateSong: (payload: CreateSongPayload) => Promise<void>;
+}
+
+function buildExtensionLyricsDraft(song: Song): string {
+  if (song.instrumental) return "";
+  const lines = (song.lyrics || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const tailSnippet = lines.slice(-3).join("\n");
+
+  return `[Instrumental Break - Smooth Transition]
+${tailSnippet ? `\n// Referensi bagian akhir sebelumnya:\n// ${tailSnippet.replace(/\n/g, "\n// ")}\n` : ""}
+[Verse 2 - Warm Vocals]
+Tulis lanjutan cerita lagu di sini...
+
+[Bridge - Emotional Climax]
+Atau klik "Buat Lirik Otomatis (AI)" untuk melanjutkan lirik otomatis
+
+[Outro - Fade Out]
+Melodi perlahan memudar...`;
 }
 
 export function CreateStudioPanel({
   isGenerating,
   points,
+  extendTarget,
+  onCancelExtend,
   onGenerateSong,
 }: CreateStudioPanelProps) {
-  const [mode, setMode] = useState<"simple" | "custom">("simple");
+  const [mode, setMode] = useState<"simple" | "custom">(
+    extendTarget ? "custom" : "simple"
+  );
+  const [quality, setQuality] = useState<MusicQuality>(
+    extendTarget?.quality || "standard"
+  );
   const [prompt, setPrompt] = useState("");
-  const [title, setTitle] = useState("");
-  const [lyrics, setLyrics] = useState("");
-  const [style, setStyle] = useState("");
-  const [instrumental, setInstrumental] = useState(false);
+  const [title, setTitle] = useState(() => {
+    if (!extendTarget) return "";
+    const base = extendTarget.title.replace(/\s*\(Lanjutan.*\)$/i, "").trim();
+    return `${base} (Lanjutan)`;
+  });
+  const [lyrics, setLyrics] = useState(() =>
+    extendTarget ? buildExtensionLyricsDraft(extendTarget) : ""
+  );
+  const [style, setStyle] = useState(() => extendTarget?.style || "");
+  const [instrumental, setInstrumental] = useState(
+    () => extendTarget?.instrumental || false
+  );
   const [isGeneratingLyrics, setIsGeneratingLyrics] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const selectedQuality = QUALITY_CONFIG[quality];
+  const costPoints = selectedQuality.costPoints;
 
   const handleAutoLyrics = async () => {
     setLocalError(null);
@@ -48,7 +100,9 @@ export function CreateStudioPanel({
         prompt.trim() ||
         title.trim() ||
         style.trim() ||
-        "Lagu pop Indonesia yang menyentuh hati tentang senja dan harapan";
+        (extendTarget
+          ? `Lanjutan emosional untuk lagu ${extendTarget.title}`
+          : "Lagu pop Indonesia yang menyentuh hati tentang senja dan harapan");
 
       const res = await fetch("/api/lyrics", {
         method: "POST",
@@ -57,6 +111,15 @@ export function CreateStudioPanel({
           prompt: seedPrompt,
           style: style.trim(),
           instrumental,
+          ...(extendTarget
+            ? {
+                extendFrom: {
+                  title: extendTarget.title,
+                  style: extendTarget.style,
+                  lyrics: extendTarget.lyrics,
+                },
+              }
+            : {}),
         }),
       });
 
@@ -73,8 +136,12 @@ export function CreateStudioPanel({
       }
 
       const resolvedStyle = data.stylePrompt || data.style_of_music;
-      if (data.title && !title.trim()) setTitle(data.title);
-      if (resolvedStyle && !style.trim()) setStyle(resolvedStyle);
+      if (data.title && (!title.trim() || extendTarget)) {
+        setTitle(data.title);
+      }
+      if (resolvedStyle && !style.trim()) {
+        setStyle(resolvedStyle);
+      }
       if (typeof data.lyrics === "string" && !instrumental) {
         setLyrics(data.lyrics);
       }
@@ -115,20 +182,33 @@ export function CreateStudioPanel({
       return;
     }
 
-    if (points < GENERATION_COST_POINTS) {
+    if (points < costPoints) {
       setLocalError(
-        `Saldo poin Anda (${points}) tidak cukup. Gunakan tombol Top Up di atas.`
+        `Saldo poin Anda (${points}) tidak cukup untuk mode ${selectedQuality.label} (${costPoints} poin). Gunakan tombol Top Up di atas.`
       );
       return;
     }
 
+    const cleanedLyrics = lyrics
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n")
+      .trim();
+
     await onGenerateSong({
       mode,
+      quality,
       prompt: prompt.trim(),
       title: title.trim(),
-      lyrics: lyrics.trim(),
+      lyrics: cleanedLyrics,
       style: style.trim(),
       instrumental,
+      ...(extendTarget
+        ? {
+            parentSongId: extendTarget.id,
+            parentSongTitle: extendTarget.title,
+          }
+        : {}),
     });
   };
 
@@ -139,7 +219,7 @@ export function CreateStudioPanel({
         className="rounded-2xl border border-zinc-800/90 bg-[#18181b] p-5 shadow-2xl"
       >
         {/* Header & Mode Toggle */}
-        <div className="mb-5 flex items-center justify-between gap-2">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sliders className="h-4 w-4 text-pink-400" />
             <h2 className="text-base font-semibold text-zinc-100">
@@ -176,6 +256,81 @@ export function CreateStudioPanel({
             >
               Custom Mode
             </button>
+          </div>
+        </div>
+
+        {/* Banner Lanjutkan Lagu (Extend Song) */}
+        {extendTarget && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <FastForward className="h-4 w-4 shrink-0 text-amber-400" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                  Melanjutkan Lagu (Extend)
+                </p>
+                <p className="truncate text-xs text-zinc-200">
+                  {extendTarget.title}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onCancelExtend}
+              title="Batalkan Extend"
+              className="rounded-lg p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Pemilih Kualitas Model (Standard vs Pro Studio) */}
+        <div className="mb-4">
+          <label className="mb-2 block text-xs font-medium text-zinc-300">
+            Kualitas Audio &amp; Engine AI
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {(["standard", "pro"] as MusicQuality[]).map((key) => {
+              const cfg = QUALITY_CONFIG[key];
+              const isSelected = quality === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setQuality(key)}
+                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
+                    isSelected
+                      ? key === "pro"
+                        ? "border-amber-500/70 bg-gradient-to-br from-amber-500/15 to-pink-500/10"
+                        : "border-pink-500/70 bg-pink-500/10"
+                      : "border-zinc-800 bg-[#09090b] hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-zinc-100">
+                      {key === "pro" ? (
+                        <Crown className="h-3.5 w-3.5 text-amber-400" />
+                      ) : (
+                        <Zap className="h-3.5 w-3.5 text-pink-400" />
+                      )}
+                      {cfg.label}
+                    </span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        key === "pro"
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-zinc-800 text-zinc-300"
+                      }`}
+                    >
+                      {cfg.costPoints} Poin
+                    </span>
+                  </div>
+                  <span className="mt-1 text-[10px] font-medium text-zinc-400">
+                    {cfg.badge}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -239,7 +394,7 @@ export function CreateStudioPanel({
                     Instrumental
                   </p>
                   <p className="text-[11px] text-zinc-500">
-                    Sembunyikan lirik & buat musik murni
+                    Sembunyikan lirik &amp; buat musik murni
                   </p>
                 </div>
               </div>
@@ -267,7 +422,7 @@ export function CreateStudioPanel({
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <label className="text-xs font-medium text-zinc-300">
-                    Lirik Lagu
+                    Lirik &amp; Metatags Struktur
                   </label>
                   <button
                     type="button"
@@ -280,14 +435,16 @@ export function CreateStudioPanel({
                     ) : (
                       <Wand2 className="h-3 w-3" />
                     )}
-                    Buat Lirik Otomatis (AI)
+                    {extendTarget
+                      ? "AI Lanjutkan Lirik"
+                      : "Buat Lirik Otomatis (AI)"}
                   </button>
                 </div>
                 <textarea
                   rows={6}
                   value={lyrics}
                   onChange={(e) => setLyrics(e.target.value)}
-                  placeholder={`[Verse 1]\nTulis lirik Anda di sini...\n\n[Chorus]\nAtau klik "Buat Lirik Otomatis (AI)" di atas`}
+                  placeholder={`[Intro - Melodic Piano]\n\n[Verse 1 - Warm Vocals]\nTulis lirik Anda di sini...\n\n[Chorus - Powerful, Full Band]\nAtau klik "Buat Lirik Otomatis (AI)" di atas`}
                   className="w-full resize-y rounded-xl border border-zinc-800 bg-[#09090b] p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none focus:ring-2 focus:ring-pink-500/20"
                 />
               </div>
@@ -302,7 +459,7 @@ export function CreateStudioPanel({
                 type="text"
                 value={style}
                 onChange={(e) => setStyle(e.target.value)}
-                placeholder="Contoh: Pop Indonesia, Akustik Hangat, 105 BPM"
+                placeholder="Contoh: Indonesian Pop Ballad, 92 BPM, acoustic piano, warm vocals"
                 className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none focus:ring-2 focus:ring-pink-500/20"
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -364,15 +521,23 @@ export function CreateStudioPanel({
             </>
           ) : (
             <>
-              <Sparkles className="h-4 w-4" />
-              <span>Buat Lagu ({GENERATION_COST_POINTS} Poin)</span>
+              {extendTarget ? (
+                <FastForward className="h-4 w-4" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              <span>
+                {extendTarget
+                  ? `Lanjutkan Lagu (${costPoints} Poin)`
+                  : `Buat Lagu (${costPoints} Poin)`}
+              </span>
             </>
           )}
         </button>
 
         <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
           <Disc3 className="h-3 w-3" />
-          Audio tersimpan otomatis & siap diputar atau diunduh
+          Engine: {selectedQuality.badge} • {selectedQuality.description}
         </p>
       </form>
     </aside>
