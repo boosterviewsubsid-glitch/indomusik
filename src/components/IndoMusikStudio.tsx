@@ -30,6 +30,133 @@ const FILTER_TABS: Array<{ id: FilterTab; label: string }> = [
   { id: "instrumental", label: "Instrumental" },
 ];
 
+const SAVED_SONGS_STORAGE_KEY = "indo_musik_saved_songs_v1";
+const DELETED_SONGS_STORAGE_KEY = "indo_musik_deleted_song_ids_v1";
+const MAX_CACHED_DATA_URI_LENGTH = 200_000;
+
+function readDeletedSongIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(DELETED_SONGS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((id): id is string => typeof id === "string"))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function readLocalSongs(): Song[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_SONGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const deletedIds = readDeletedSongIds();
+    return parsed.filter(
+      (item): item is Song =>
+        Boolean(item && typeof item.id === "string" && !deletedIds.has(item.id))
+    );
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeSongForLocalStorage(song: Song, stripInlineData = false): Song {
+  const isLargeDataUri =
+    typeof song.audioUrl === "string" &&
+    song.audioUrl.startsWith("data:") &&
+    (stripInlineData || song.audioUrl.length > MAX_CACHED_DATA_URI_LENGTH);
+
+  return {
+    ...song,
+    audioUrl: isLargeDataUri ? null : song.audioUrl,
+  };
+}
+
+function writeLocalSongs(songsList: Song[]): void {
+  if (typeof window === "undefined") return;
+  const deletedIds = readDeletedSongIds();
+  const filtered = songsList
+    .filter((s) => s && s.id && !deletedIds.has(s.id))
+    .slice(0, 60);
+
+  try {
+    const payload = filtered.map((s) => sanitizeSongForLocalStorage(s, false));
+    window.localStorage.setItem(SAVED_SONGS_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    try {
+      const compact = filtered
+        .slice(0, 30)
+        .map((s) => sanitizeSongForLocalStorage(s, true));
+      window.localStorage.setItem(SAVED_SONGS_STORAGE_KEY, JSON.stringify(compact));
+    } catch {
+      // Abaikan jika penyimpanan browser penuh
+    }
+  }
+}
+
+function markSongDeletedLocally(songId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const deletedIds = readDeletedSongIds();
+    deletedIds.add(songId);
+    const nextDeleted = Array.from(deletedIds).slice(-200);
+    window.localStorage.setItem(
+      DELETED_SONGS_STORAGE_KEY,
+      JSON.stringify(nextDeleted)
+    );
+    const remaining = readLocalSongs().filter((s) => s.id !== songId);
+    writeLocalSongs(remaining);
+  } catch {
+    // Abaikan error localStorage
+  }
+}
+
+function pickNewerSongRecord(a: Song, b: Song): Song {
+  const aCompleted = a.status === "completed" && Boolean(a.audioUrl);
+  const bCompleted = b.status === "completed" && Boolean(b.audioUrl);
+  if (aCompleted && !bCompleted) return a;
+  if (bCompleted && !aCompleted) return b;
+
+  const aTime = new Date(a.updatedAt || a.createdAt).getTime();
+  const bTime = new Date(b.updatedAt || b.createdAt).getTime();
+  const winner = aTime >= bTime ? a : b;
+  const fallback = winner === a ? b : a;
+
+  return {
+    ...winner,
+    audioUrl: winner.audioUrl || fallback.audioUrl,
+  };
+}
+
+function mergeServerAndLocalSongs(serverSongs: Song[]): Song[] {
+  const deletedIds = readDeletedSongIds();
+  const localSongs = readLocalSongs();
+  const byId = new Map<string, Song>();
+
+  for (const song of localSongs) {
+    if (song?.id && !deletedIds.has(song.id)) {
+      byId.set(song.id, song);
+    }
+  }
+
+  for (const song of serverSongs) {
+    if (!song?.id || deletedIds.has(song.id)) continue;
+    const existing = byId.get(song.id);
+    byId.set(song.id, existing ? pickNewerSongRecord(song, existing) : song);
+  }
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  writeLocalSongs(merged);
+  return merged;
+}
+
 export function IndoMusikStudio() {
   const [guestId, setGuestId] = useState<string>("guest-demo");
   const [idToken, setIdToken] = useState<string | null>(null);
@@ -186,13 +313,23 @@ export function IndoMusikStudio() {
   const fetchSongs = useCallback(async () => {
     try {
       const res = await fetch("/api/music/list", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const cached = readLocalSongs();
+        if (cached.length > 0) {
+          setSongs((prev) => (prev.length > 0 ? prev : cached));
+        }
+        return;
+      }
       const data = (await res.json()) as { songs?: Song[] };
       if (Array.isArray(data.songs)) {
-        setSongs(data.songs);
+        const merged = mergeServerAndLocalSongs(data.songs);
+        setSongs(merged);
       }
     } catch {
-      // Abaikan error jaringan sementara
+      const cached = readLocalSongs();
+      if (cached.length > 0) {
+        setSongs((prev) => (prev.length > 0 ? prev : cached));
+      }
     } finally {
       setLoadingSongs(false);
     }
@@ -330,7 +467,11 @@ export function IndoMusikStudio() {
       }
 
       if (data.song) {
-        setSongs((prev) => [data.song!, ...prev]);
+        setSongs((prev) => {
+          const next = [data.song!, ...prev.filter((s) => s.id !== data.song!.id)];
+          writeLocalSongs(next);
+          return next;
+        });
       }
 
       if (payload.parentSongId) {
@@ -392,8 +533,8 @@ export function IndoMusikStudio() {
 
   // Toggle Favorit
   const handleToggleFavorite = async (songId: string) => {
-    setSongs((prev) =>
-      prev.map((s) => {
+    setSongs((prev) => {
+      const next = prev.map((s) => {
         if (s.id !== songId) return s;
         const exists = s.favoritedBy.includes(user.uid);
         return {
@@ -402,8 +543,10 @@ export function IndoMusikStudio() {
             ? s.favoritedBy.filter((id) => id !== user.uid)
             : [...s.favoritedBy, user.uid],
         };
-      })
-    );
+      });
+      writeLocalSongs(next);
+      return next;
+    });
 
     try {
       await fetch("/api/music/favorite", {
@@ -454,16 +597,18 @@ export function IndoMusikStudio() {
         headers: buildAuthHeaders(),
         body: JSON.stringify({ songId }),
       });
-      if (!res.ok) {
+      if (!res.ok && res.status !== 404) {
         const data = (await res.json()) as { error?: string };
         throw new Error(data.error || "Gagal menghapus lagu.");
       }
+      markSongDeletedLocally(songId);
       setBanner({
         type: "info",
         text: "Lagu berhasil dihapus dari koleksi.",
       });
     } catch (err) {
       setSongs(previousSongs);
+      writeLocalSongs(previousSongs);
       setBanner({
         type: "error",
         text: err instanceof Error ? err.message : "Gagal menghapus lagu.",

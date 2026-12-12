@@ -9,6 +9,23 @@ import { INITIAL_FREE_POINTS, type Song } from "@/types/music";
 
 const USERS_COLLECTION = "users";
 const SONGS_COLLECTION = "songs";
+const META_COLLECTION = "_meta";
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 export function buildDemoAudioUrl(style: string, seedSource: string): string {
   let seedNum = 1;
@@ -149,7 +166,10 @@ export async function createSongRecord(song: Song): Promise<Song> {
   }
 
   try {
-    await db.collection(SONGS_COLLECTION).doc(song.id).set(song);
+    await db
+      .collection(SONGS_COLLECTION)
+      .doc(song.id)
+      .set(stripUndefined(song));
     return song;
   } catch (error) {
     console.warn("[Repo] Firestore createSongRecord fallback ke demo-store:", error);
@@ -178,7 +198,7 @@ export async function updateSongRecord(
     await db
       .collection(SONGS_COLLECTION)
       .doc(songId)
-      .set(updatedPatch, { merge: true });
+      .set(stripUndefined(updatedPatch), { merge: true });
   } catch (error) {
     console.warn("[Repo] Firestore updateSongRecord fallback ke demo-store:", error);
     const store = getDemoStore();
@@ -251,12 +271,18 @@ export async function listSongs(): Promise<Song[]> {
 
     const songs = snapshot.docs.map((doc) => doc.data() as Song);
     if (songs.length === 0) {
-      // Seed demo songs into Firestore on first visit if collection is empty
-      const demoSongs = getDemoStore().songs;
-      for (const s of demoSongs) {
-        await db.collection(SONGS_COLLECTION).doc(s.id).set(s);
+      const seedRef = db.collection(META_COLLECTION).doc("demo_seeded");
+      const seedSnap = await seedRef.get();
+      if (!seedSnap.exists) {
+        // Seed demo songs into Firestore on first visit only
+        const demoSongs = getDemoStore().songs;
+        for (const s of demoSongs) {
+          await db.collection(SONGS_COLLECTION).doc(s.id).set(stripUndefined(s));
+        }
+        await seedRef.set({ seededAt: new Date().toISOString() });
+        return demoSongs;
       }
-      return demoSongs;
+      return [];
     }
     return autoCompleteElapsedSimulatedSongs(songs);
   } catch (error) {
