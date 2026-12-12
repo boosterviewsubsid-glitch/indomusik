@@ -11,7 +11,7 @@ Aplikasi web **AI Music Generator** full-stack (seperti Suno AI) yang dibangun d
   - Login dengan **Google Sign-In (Firebase Auth)** atau langsung coba dengan **Guest Demo**.
   - Akun baru otomatis mendapatkan **50 Poin gratis**, pemotongan 10 poin dilakukan secara atomik (`runTransaction`), serta fitur simulasi Top-Up poin.
 - **Mode Simulasi Otomatis:**
-  - Jika `GEMINI_API_KEY` atau `FAL_AI` belum diisi, aplikasi tetap berjalan lancar menggunakan generator lirik lokal cerdas dan simulasi audio asinkron 8 detik.
+  - Jika `GEMINI_API_KEY` atau `FAL_KEY` belum diisi, aplikasi tetap berjalan lancar menggunakan generator lirik lokal cerdas dan simulasi audio asinkron 8 detik.
 - **Bottom Persistent Audio Player:**
   - Pemutar audio melayang dengan visualisasi waveform interaktif, Play/Pause, Next/Prev, kontrol volume, modal Lihat Lirik, dan Download audio.
 
@@ -24,7 +24,7 @@ File `apphosting.yaml` sudah memetakan seluruh variabel berikut. Sebelum deploy 
 | Nama Secret / Variabel | Keterangan | Wajib? |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | API Key Google Gemini untuk generate lirik & style otomatis (`@google/generative-ai`) | Opsional (ada fallback lokal) |
-| `FAL_AI` | API Key fal.ai untuk model MiniMax Music 2.0 (`fal-ai/minimax-music/v2`) | Opsional (ada simulasi 8 detik) |
+| `FAL_KEY` | API Key fal.ai untuk model MiniMax Music (`fal-ai/minimax-music/v2` & `minimax/music-3`) | Opsional (ada simulasi 8 detik) |
 | `NEXT_PUBLIC_APP_URL` | URL publik aplikasi Firebase App Hosting Anda (untuk menerima webhook `/api/music/webhook`) | Wajib untuk webhook produksi |
 | `NEXT_PUBLIC_FIREBASE_API_KEY` | Firebase Web API Key | Wajib untuk Auth & Firestore client |
 | `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Firebase Auth Domain (`<project-id>.firebaseapp.com`) | Wajib untuk Auth client |
@@ -37,7 +37,7 @@ File `apphosting.yaml` sudah memetakan seluruh variabel berikut. Sebelum deploy 
 
 ```bash
 firebase apphosting:secrets:set GEMINI_API_KEY
-firebase apphosting:secrets:set FAL_AI
+firebase apphosting:secrets:set FAL_KEY
 firebase apphosting:secrets:set NEXT_PUBLIC_APP_URL
 firebase apphosting:secrets:set NEXT_PUBLIC_FIREBASE_API_KEY
 firebase apphosting:secrets:set NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN

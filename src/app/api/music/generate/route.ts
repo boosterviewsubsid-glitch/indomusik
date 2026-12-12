@@ -220,7 +220,9 @@ export async function POST(request: NextRequest) {
 
     await createSongRecord(newSong);
 
-    const falApiKey = sanitizeFalCredentials(process.env.FAL_AI);
+    const falApiKey = sanitizeFalCredentials(
+      process.env.FAL_KEY || process.env.FAL_AI
+    );
     const appUrl = (
       process.env.NEXT_PUBLIC_APP_URL ||
       request.nextUrl.origin ||
@@ -285,7 +287,7 @@ export async function POST(request: NextRequest) {
         );
       }
     } else {
-      // Mode Simulasi Otomatis (8 detik) ketika FAL_AI belum diisi
+      // Mode Simulasi Otomatis (8 detik) ketika FAL_KEY belum diisi
       const demoUrl = buildDemoAudioUrl(finalStyle, songId);
       setTimeout(() => {
         updateSongRecord(songId, {
