@@ -9,6 +9,7 @@ import {
   concatMp3Buffers,
   measureAudioBufferDurationSeconds,
 } from "@/lib/audio-utils";
+import { getDownloadURL } from "firebase-admin/storage";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
 
 const execFileAsync = promisify(execFile);
@@ -170,8 +171,12 @@ export async function uploadFinalSongAudio(options: {
         cacheControl: "public, max-age=31536000",
       },
     });
-    await file.makePublic();
-    return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+    try {
+      await file.makePublic();
+      return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+    } catch {
+      return await getDownloadURL(file);
+    }
   } catch (err) {
     if (options.fallbackUrl) {
       console.warn(
@@ -206,8 +211,12 @@ export async function uploadTemporarySegment(
         cacheControl: "public, max-age=86400",
       },
     });
-    await file.makePublic();
-    return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+    try {
+      await file.makePublic();
+      return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+    } catch {
+      return await getDownloadURL(file);
+    }
   } catch (err) {
     console.warn(
       `[Postprocessor] Gagal mengunggah part${stageIndex} sementara ke Storage, memakai URL CDN provider:`,

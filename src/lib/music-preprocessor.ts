@@ -15,6 +15,54 @@ import {
   upgradeLyricsToExtended5m,
 } from "@/lib/lyrics-structure";
 
+export function sanitizeEnvKey(raw: string | undefined): string {
+  return (raw || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/^FAL_KEY=/i, "")
+    .replace(/^Key\s+/i, "")
+    .trim();
+}
+
+export function normalizeLyricsForMiniMax(rawLyrics: string): string {
+  const mappedLines = rawLyrics.split("\n").map((line) => {
+    const trimmed = line.trim();
+    if (!/^\[.*\]$/.test(trimmed)) return line;
+
+    const lower = trimmed.toLowerCase();
+    if (
+      lower === "[male vocal]" ||
+      lower === "[female vocal]" ||
+      lower === "[duet vocal]"
+    ) {
+      return trimmed;
+    }
+    if (lower.includes("intro")) return "[intro]";
+    if (lower.includes("pre-chorus") || lower.includes("pre chorus"))
+      return "[pre-chorus]";
+    if (lower.includes("post-chorus") || lower.includes("post chorus"))
+      return "[post-chorus]";
+    if (lower.includes("chorus") || lower.includes("reff")) return "[chorus]";
+    if (lower.includes("verse") || lower.includes("bait")) return "[verse]";
+    if (lower.includes("bridge")) return "[bridge]";
+    if (lower.includes("instrumental") || lower.includes("break"))
+      return "[instrumental]";
+    if (lower.includes("solo")) return "[solo]";
+    if (lower.includes("outro")) return "[outro]";
+    if (lower.includes("interlude")) return "[interlude]";
+    if (lower.includes("hook")) return "[hook]";
+    if (
+      lower.includes("theme") ||
+      lower.includes("development") ||
+      lower.includes("climax")
+    )
+      return "[instrumental]";
+    return "[verse]";
+  });
+
+  return mappedLines.join("\n").slice(0, 3000);
+}
+
 export const EXTENDED_INSTRUMENTAL_TAGS = [
   "[Intro - Extended Instrumental]",
   "[Main Theme]",
@@ -112,7 +160,7 @@ export function preprocessMusicGeneration(params: {
       .replace(/^\[Part \d+ \/ Extended\]\s*/i, "")
       .replace(/\s*\(Lanjutan\)\s*$/i, "")
       .trim();
-    finalTitle = `[Part 2 / Extended] ${baseTitle || params.parentSong.title}`;
+    finalTitle = baseTitle || params.parentSong.title;
   } else if (!finalTitle) {
     finalTitle = params.instrumental
       ? "Karya Instrumental Baru"

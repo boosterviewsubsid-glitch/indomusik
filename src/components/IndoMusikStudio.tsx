@@ -17,7 +17,6 @@ import {
 } from "@/components/CreateStudioPanel";
 import { SongCard } from "@/components/SongCard";
 import { LyricsModal } from "@/components/LyricsModal";
-import { ExtendSongModal } from "@/components/ExtendSongModal";
 import { BottomAudioPlayer } from "@/components/BottomAudioPlayer";
 import { INITIAL_FREE_POINTS, type Song, type UserProfile } from "@/types/music";
 
@@ -174,7 +173,7 @@ export function IndoMusikStudio() {
   const [loadingSongs, setLoadingSongs] = useState(true);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("semua");
   const [lyricsSong, setLyricsSong] = useState<Song | null>(null);
-  const [extendTarget, setExtendTarget] = useState<Song | null>(null);
+  const [extendingSongId, setExtendingSongId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
     type: "info" | "error" | "success";
     text: string;
@@ -474,10 +473,6 @@ export function IndoMusikStudio() {
         });
       }
 
-      if (payload.parentSongId) {
-        setExtendTarget(null);
-      }
-
       if (data.song?.status === "completed") {
         setBanner({
           type: "success",
@@ -653,13 +648,73 @@ export function IndoMusikStudio() {
     }
   };
 
-  const handleExtendSong = (song: Song) => {
-    setExtendTarget(song);
-  };
+  const handleExtendSong = async (song: Song) => {
+    if (extendingSongId) return;
+    setExtendingSongId(song.id);
+    setBanner({
+      type: "info",
+      text: `Menjalankan Extend Otomatis untuk "${song.title}" hingga 5–6 menit...`,
+    });
 
-  const handleSubmitExtend = async (payload: CreateSongPayload) => {
-    await handleGenerateSong(payload);
-    setExtendTarget(null);
+    try {
+      const res = await fetch("/api/music/extend", {
+        method: "POST",
+        headers: buildAuthHeaders(),
+        body: JSON.stringify({ songId: song.id }),
+      });
+      const data = (await res.json()) as {
+        song?: Song;
+        points?: number;
+        simulated?: boolean;
+        fallbackFromLyria?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        if (typeof data.points === "number") {
+          setUser((prev) => ({ ...prev, points: data.points! }));
+        }
+        throw new Error(data.error || "Gagal menjalankan Extend Otomatis.");
+      }
+
+      if (typeof data.points === "number") {
+        setUser((prev) => ({ ...prev, points: data.points! }));
+      }
+
+      if (data.song) {
+        setSongs((prev) => {
+          const next = prev.map((s) =>
+            s.id === data.song!.id ? data.song! : s
+          );
+          writeLocalSongs(next);
+          return next;
+        });
+      }
+
+      if (data.song?.status === "completed") {
+        setBanner({
+          type: "success",
+          text: `Lagu "${data.song.title}" selesai diperpanjang otomatis menjadi 1 lagu penuh!`,
+        });
+      } else {
+        setBanner({
+          type: "info",
+          text: data.simulated
+            ? `Extend Otomatis "${song.title}" berjalan dalam Mode Simulasi (±6 detik)...`
+            : `Extend Otomatis "${song.title}" diproses di latar belakang hingga ≥ 5 menit lalu digabung mulus...`,
+        });
+      }
+    } catch (err) {
+      setBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Gagal menjalankan Extend Otomatis.",
+      });
+    } finally {
+      setExtendingSongId(null);
+    }
   };
 
   // Salin Link Lagu (Share)
@@ -812,12 +867,9 @@ export function IndoMusikStudio() {
       >
         {/* Panel Kiri: Create Studio */}
         <CreateStudioPanel
-          userId={user.uid}
           buildAuthHeaders={buildAuthHeaders}
           isGenerating={isGenerating}
           points={user.points}
-          extendTarget={null}
-          onCancelExtend={() => setExtendTarget(null)}
           onGenerateSong={handleGenerateSong}
         />
 
@@ -923,6 +975,7 @@ export function IndoMusikStudio() {
                   onPlayToggle={playSong}
                   onOpenLyrics={setLyricsSong}
                   onExtend={handleExtendSong}
+                  isExtending={extendingSongId === song.id}
                   canChooseBest={
                     song.status === "completed" &&
                     getVersionSiblings(song).some((s) => s.status === "completed")
@@ -940,18 +993,6 @@ export function IndoMusikStudio() {
 
       {/* Modal Lihat Lirik */}
       <LyricsModal song={lyricsSong} onClose={() => setLyricsSong(null)} />
-
-      {/* Modal Lanjutkan Lagu (Extend) */}
-      {extendTarget && (
-        <ExtendSongModal
-          key={extendTarget.id}
-          parentSong={extendTarget}
-          points={user.points}
-          isGenerating={isGenerating}
-          onClose={() => setExtendTarget(null)}
-          onSubmitExtend={handleSubmitExtend}
-        />
-      )}
 
       {/* Bottom Persistent Audio Player */}
       <BottomAudioPlayer

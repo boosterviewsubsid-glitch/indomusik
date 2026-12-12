@@ -2,20 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { createFalClient } from "@fal-ai/client";
 import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
+  buildContinuationLyricsForStage,
+  MAX_EXTEND_STAGES,
+  TARGET_EXTENDED_MIN_SECONDS,
+} from "@/lib/lyria-engine";
+import {
   cleanupTemporarySegments,
   crossfadeAudioSegments,
   uploadFinalSongAudio,
   uploadTemporarySegment,
 } from "@/lib/music-postprocessor";
 import {
+  normalizeLyricsForMiniMax,
+  sanitizeEnvKey,
+} from "@/lib/music-preprocessor";
+import {
   getSongById,
   refundPointsAtomic,
   updateSongRecord,
 } from "@/lib/songs-repository";
 import { GENERATION_COST_POINTS } from "@/types/music";
-
-const TARGET_EXTENDED_MIN_SECONDS = 300;
-const MAX_EXTEND_STAGES = 5;
 
 interface FalWebhookPayload {
   songId?: string;
@@ -75,27 +81,6 @@ async function downloadAudioBuffer(
     buffer: Buffer.from(arrayBuffer),
     contentType: res.headers.get("content-type") || "audio/mpeg",
   };
-}
-
-function buildNextStageLyrics(
-  lyrics: string,
-  nextStage: number,
-  instrumental: boolean
-): string {
-  if (instrumental) {
-    return "[Extended Musical Solo]\n\n[Climax Theme]\n\n[Outro - Long Fade Out]";
-  }
-  const lines = lyrics.split("\n");
-  const midpoint = Math.ceil(lines.length / 2);
-  if (nextStage === 2) {
-    return (
-      lines.slice(midpoint).join("\n").trim() ||
-      "[Bridge]\n\n[Extended Musical Solo]\n\n[Double Chorus Finale]\n\n[Outro - Long Fade Out]"
-    );
-  }
-  const sungLines = lines.filter((l) => l.trim() && !/^\[.*\]$/.test(l.trim()));
-  const chorusTail = sungLines.slice(-6).join("\n");
-  return `[Extended Musical Solo]\n\n[Double Chorus Finale]\n${chorusTail}\n\n[Outro - Long Fade Out]`;
 }
 
 async function finalizeSegmentsAsCompleted(options: {
@@ -244,9 +229,7 @@ export async function POST(request: NextRequest) {
     const totalDurationSoFar = currentStitched.duration || segmentDuration;
 
     // Loop auto-extend di latar belakang: jika target Full Extended dan total durasi masih < 300 detik
-    const falApiKey = (process.env.FAL_KEY || process.env.FAL_AI || "")
-      .trim()
-      .replace(/^["']|["']$/g, "");
+    const falApiKey = sanitizeEnvKey(process.env.FAL_KEY || process.env.FAL_AI);
 
     if (
       song.targetDuration === "extended_5m" &&
@@ -285,15 +268,19 @@ export async function POST(request: NextRequest) {
         )}&userId=${encodeURIComponent(targetUserId)}&extendStage=${nextStage}`;
 
         const falClient = createFalClient({ credentials: falApiKey });
-        const nextLyrics = buildNextStageLyrics(
+        const nextLyrics = buildContinuationLyricsForStage(
           song.lyrics,
           nextStage,
           song.instrumental
         );
 
+        const safeLyrics = song.instrumental
+          ? "[Instrumental]"
+          : normalizeLyricsForMiniMax(nextLyrics).slice(0, 3000);
+
         const nextInput = {
           prompt: song.style.slice(0, 300),
-          lyrics_prompt: nextLyrics.slice(0, 3500),
+          lyrics_prompt: safeLyrics || "[instrumental]\n[outro]",
         };
 
         try {

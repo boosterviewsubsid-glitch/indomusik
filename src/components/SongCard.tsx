@@ -26,6 +26,7 @@ interface SongCardProps {
   onPlayToggle: (song: Song) => void;
   onOpenLyrics: (song: Song) => void;
   onExtend: (song: Song) => void;
+  isExtending?: boolean;
   canChooseBest?: boolean;
   onChooseBest?: (song: Song) => void;
   onToggleFavorite: (songId: string) => void;
@@ -50,6 +51,7 @@ export function SongCard({
   onPlayToggle,
   onOpenLyrics,
   onExtend,
+  isExtending,
   canChooseBest,
   onChooseBest,
   onToggleFavorite,
@@ -257,15 +259,25 @@ export function SongCard({
           </button>
         )}
 
-        {isReady && (
+        {isReady && resolvedDuration < 300 && (
           <button
             type="button"
+            disabled={isExtending}
             onClick={() => onExtend(song)}
-            title="Lanjutkan Lagu (Extend)"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-400/60 hover:bg-purple-500/20"
+            title="Extend otomatis hingga 5–6 menit tanpa input manual"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-400/60 hover:bg-purple-500/20 disabled:cursor-wait disabled:opacity-60"
           >
-            <FastForward className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Lanjutkan (Extend)</span>
+            {isExtending ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span className="hidden sm:inline">Auto-Extend...</span>
+              </>
+            ) : (
+              <>
+                <FastForward className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Extend Otomatis</span>
+              </>
+            )}
           </button>
         )}
 

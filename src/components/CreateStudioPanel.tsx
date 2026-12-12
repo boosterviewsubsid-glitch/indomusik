@@ -1,11 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import {
   AudioLines,
   ChevronDown,
-  FastForward,
   Loader2,
   Mic,
   MicOff,
@@ -14,9 +12,7 @@ import {
   Trash2,
   Upload,
   Wand2,
-  X,
 } from "lucide-react";
-import { storage } from "@/lib/firebase-client";
 import {
   ensureSongStructure,
   upgradeLyricsToExtended5m,
@@ -26,7 +22,6 @@ import {
   MUSIC_STYLE_TAGS,
   QUALITY_CONFIG,
   type MusicQuality,
-  type Song,
   type TargetDuration,
   type VocalGender,
 } from "@/types/music";
@@ -51,12 +46,9 @@ export interface CreateSongPayload {
 }
 
 interface CreateStudioPanelProps {
-  userId: string;
   buildAuthHeaders?: () => Record<string, string>;
   isGenerating: boolean;
   points: number;
-  extendTarget: Song | null;
-  onCancelExtend: () => void;
   onGenerateSong: (payload: CreateSongPayload) => Promise<void>;
 }
 
@@ -82,7 +74,7 @@ const DURATION_QUALITY_PRESETS: Array<{
   },
   {
     id: "extended_pro",
-    label: "5-6 Mnt • Extended (25 Poin)",
+    label: "5-6 Mnt • Auto-Extend (25 Poin)",
     targetDuration: "extended_5m",
     quality: "pro",
   },
@@ -106,48 +98,20 @@ const GENRE_STYLE_PRESETS: Record<string, string> = {
     "Indonesian Emotional Pop Ballad, concert grand piano, nylon guitar, lush string quartet, heartfelt chest vocals, 72 BPM",
 };
 
-function buildExtensionLyricsDraft(song: Song): string {
-  if (song.instrumental) return "";
-  return `[Instrumental Break]
-
-[Verse 2]
-Tulis lanjutan cerita lagu di sini...
-
-[Bridge]
-Bangun emosi menuju klimaks...
-
-[Outro - Long Fade Out]
-Melodi perlahan memudar...`;
-}
-
 export function CreateStudioPanel({
-  userId,
   buildAuthHeaders,
   isGenerating,
   points,
-  extendTarget,
-  onCancelExtend,
   onGenerateSong,
 }: CreateStudioPanelProps) {
-  const [mode, setMode] = useState<"simple" | "custom">(
-    extendTarget ? "custom" : "simple"
-  );
-  const [presetId, setPresetId] = useState<DurationQualityPreset>(
-    extendTarget?.quality === "pro" ? "standard_pro" : "short_standard"
-  );
+  const [mode, setMode] = useState<"simple" | "custom">("simple");
+  const [presetId, setPresetId] =
+    useState<DurationQualityPreset>("short_standard");
   const [prompt, setPrompt] = useState("");
-  const [title, setTitle] = useState(() => {
-    if (!extendTarget) return "";
-    const base = extendTarget.title.replace(/\s*\(Lanjutan.*\)$/i, "").trim();
-    return `${base} (Lanjutan)`;
-  });
-  const [lyrics, setLyrics] = useState(() =>
-    extendTarget ? buildExtensionLyricsDraft(extendTarget) : ""
-  );
-  const [style, setStyle] = useState(() => extendTarget?.style || "");
-  const [instrumental, setInstrumental] = useState(
-    () => extendTarget?.instrumental || false
-  );
+  const [title, setTitle] = useState("");
+  const [lyrics, setLyrics] = useState("");
+  const [style, setStyle] = useState("");
+  const [instrumental, setInstrumental] = useState(false);
   const [vocalGender, setVocalGender] = useState<VocalGender>("auto");
   const [referenceAudioUrl, setReferenceAudioUrl] = useState("");
   const [referenceFileName, setReferenceFileName] = useState("");
@@ -205,9 +169,7 @@ export function CreateStudioPanel({
         prompt.trim() ||
         title.trim() ||
         style.trim() ||
-        (extendTarget
-          ? `Lanjutan emosional untuk lagu ${extendTarget.title}`
-          : "Lagu pop Indonesia yang menyentuh hati tentang senja dan harapan");
+        "Lagu pop Indonesia yang menyentuh hati tentang senja dan harapan";
 
       const res = await fetch("/api/lyrics", {
         method: "POST",
@@ -217,15 +179,6 @@ export function CreateStudioPanel({
           style: style.trim(),
           instrumental,
           targetDuration,
-          ...(extendTarget
-            ? {
-                extendFrom: {
-                  title: extendTarget.title,
-                  style: extendTarget.style,
-                  lyrics: extendTarget.lyrics,
-                },
-              }
-            : {}),
         }),
       });
 
@@ -242,7 +195,7 @@ export function CreateStudioPanel({
       }
 
       const resolvedStyle = data.stylePrompt || data.style_of_music;
-      if (data.title && (!title.trim() || extendTarget)) {
+      if (data.title && !title.trim()) {
         setTitle(data.title);
       }
       if (resolvedStyle && !style.trim()) {
@@ -267,16 +220,11 @@ export function CreateStudioPanel({
     if (!file) return;
     setLocalError(null);
 
-    const isValidExt = /\.(mp3|wav)$/i.test(file.name);
-    const isValidMime =
-      file.type === "audio/mpeg" ||
-      file.type === "audio/mp3" ||
-      file.type === "audio/wav" ||
-      file.type === "audio/x-wav" ||
-      file.type === "audio/wave";
+    const isValidExt = /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/i.test(file.name);
+    const isValidMime = file.type.startsWith("audio/");
 
     if (!isValidExt && !isValidMime) {
-      setLocalError("Format file harus MP3 atau WAV.");
+      setLocalError("Format file harus audio (MP3, WAV, M4A, OGG, AAC, FLAC).");
       e.target.value = "";
       return;
     }
@@ -289,46 +237,24 @@ export function CreateStudioPanel({
 
     setIsUploadingReference(true);
     try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const safeUid = (userId || "guest-demo").replace(/[^a-zA-Z0-9_-]/g, "_");
-      let uploadedUrl = "";
+      const formData = new FormData();
+      formData.append("file", file);
+      const headers = buildAuthHeaders ? { ...buildAuthHeaders() } : {};
+      delete headers["Content-Type"];
 
-      if (storage) {
-        try {
-          const storageRef = ref(
-            storage,
-            `references/${safeUid}/${Date.now()}_${safeName}`
-          );
-          await uploadBytes(storageRef, file, {
-            contentType: file.type || "audio/mpeg",
-          });
-          uploadedUrl = await getDownloadURL(storageRef);
-        } catch {
-          // Fallback ke server upload bila Storage client rules menolak akses guest
-        }
+      const res = await fetch("/api/music/upload-reference", {
+        method: "POST",
+        headers,
+        body: formData,
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(
+          data.error || "Gagal mengunggah audio referensi."
+        );
       }
 
-      if (!uploadedUrl) {
-        const formData = new FormData();
-        formData.append("file", file);
-        const headers = buildAuthHeaders ? buildAuthHeaders() : {};
-        delete headers["Content-Type"];
-
-        const res = await fetch("/api/music/upload-reference", {
-          method: "POST",
-          headers,
-          body: formData,
-        });
-        const data = (await res.json()) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          throw new Error(
-            data.error || "Gagal mengunggah audio referensi ke Firebase Storage."
-          );
-        }
-        uploadedUrl = data.url;
-      }
-
-      setReferenceAudioUrl(uploadedUrl);
+      setReferenceAudioUrl(data.url);
       setReferenceFileName(file.name);
     } catch (err) {
       setLocalError(
@@ -397,12 +323,6 @@ export function CreateStudioPanel({
       styleInfluence,
       versions,
       instrumental,
-      ...(extendTarget
-        ? {
-            parentSongId: extendTarget.id,
-            parentSongTitle: extendTarget.title,
-          }
-        : {}),
     });
   };
 
@@ -484,24 +404,6 @@ export function CreateStudioPanel({
 
         {/* Area Input Tengah (Scrollable bila tinggi layar terbatas) */}
         <div className="flex-1 space-y-3 overflow-y-auto p-3">
-          {extendTarget && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <FastForward className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <p className="truncate text-xs font-medium text-amber-200">
-                  Extend: {extendTarget.title}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onCancelExtend}
-                className="rounded p-0.5 text-zinc-400 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* Mode Simple vs Custom */}
           {mode === "simple" ? (
             <div>
@@ -634,6 +536,11 @@ export function CreateStudioPanel({
                   </option>
                 ))}
               </select>
+              {targetDuration === "extended_5m" && (
+                <p className="mt-1 text-[10px] text-purple-300/90">
+                  Auto-extend &amp; gabung otomatis jadi 1 lagu utuh
+                </p>
+              )}
             </div>
           </div>
 
@@ -679,12 +586,12 @@ export function CreateStudioPanel({
                 <div>
                   <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
                     <AudioLines className="h-3.5 w-3.5 text-purple-400" />
-                    Referensi Suara / Vokal (MP3/WAV, maks 10MB)
+                    Referensi Suara / Vokal (MP3/WAV/M4A, maks 10MB)
                   </label>
                   <input
                     ref={referenceInputRef}
                     type="file"
-                    accept=".mp3,.wav,audio/mpeg,audio/wav"
+                    accept=".mp3,.wav,.m4a,.ogg,.aac,.flac,audio/*"
                     onChange={handleReferenceUpload}
                     className="hidden"
                   />
@@ -827,16 +734,8 @@ export function CreateStudioPanel({
               </>
             ) : (
               <>
-                {extendTarget ? (
-                  <FastForward className="h-4 w-4" />
-                ) : (
-                  <Sparkles className="h-4 w-4" />
-                )}
-                <span>
-                  {extendTarget
-                    ? `Lanjutkan Lagu (${totalCost} Poin)`
-                    : `Buat Lagu (${totalCost} Poin)`}
-                </span>
+                <Sparkles className="h-4 w-4" />
+                <span>{`Buat Lagu (${totalCost} Poin)`}</span>
               </>
             )}
           </button>
