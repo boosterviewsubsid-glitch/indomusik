@@ -294,8 +294,9 @@ export function IndoMusikStudio() {
   };
 
   // Generate Lagu Baru
-  const handleGenerateSong = async (payload: CreateSongPayload) => {
-    setIsGenerating(true);
+  const runSingleGeneration = async (
+    payload: Omit<CreateSongPayload, "versions"> & { versionLabel?: string }
+  ): Promise<Song | null> => {
     setBanner(null);
     try {
       const res = await fetch("/api/music/generate", {
@@ -337,11 +338,38 @@ export function IndoMusikStudio() {
           ? "Lagu sedang dibuat dalam Mode Simulasi Studio (±8 detik)..."
           : "Permintaan lagu dikirim ke AI Studio! Menunggu hasil audio...",
       });
+      return data.song ?? null;
     } catch (err) {
       setBanner({
         type: "error",
         text: err instanceof Error ? err.message : "Gagal membuat lagu.",
       });
+      return null;
+    }
+  };
+
+  // Generate 1 atau 2 versi (A/B) ala Suno; Versi B memakai lirik & style yang sama
+  const handleGenerateSong = async (payload: CreateSongPayload) => {
+    setIsGenerating(true);
+    try {
+      const { versions, ...base } = payload;
+      if (versions === 2) {
+        const first = await runSingleGeneration({
+          ...base,
+          versionLabel: "Versi A",
+        });
+        if (!first) return;
+        await runSingleGeneration({
+          ...base,
+          mode: "custom",
+          title: first.title,
+          lyrics: first.lyrics,
+          style: first.style,
+          versionLabel: "Versi B",
+        });
+      } else {
+        await runSingleGeneration(base);
+      }
     } finally {
       setIsGenerating(false);
     }

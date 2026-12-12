@@ -5,6 +5,10 @@ import { resolveRequestUser } from "@/lib/auth-server";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
 import {
+  composeStylePrompt,
+  ensureSunoStructure,
+} from "@/lib/lyrics-structure";
+import {
   buildDemoAudioUrl,
   createSongRecord,
   deductPointsAtomic,
@@ -23,6 +27,10 @@ interface GenerateMusicBody {
   mode?: "simple" | "custom";
   quality?: MusicQuality;
   targetDuration?: TargetDuration;
+  excludeStyles?: string;
+  weirdness?: number;
+  styleInfluence?: number;
+  versionLabel?: string;
   prompt?: string;
   title?: string;
   lyrics?: string;
@@ -41,13 +49,10 @@ function sanitizeFalCredentials(raw: string | undefined): string {
     .trim();
 }
 
-function buildMiniMaxStylePrompt(rawStyle: string): string {
-  const cleaned = rawStyle.trim();
-  const enriched =
-    cleaned.length < 30
-      ? `${cleaned || "Modern Indonesian Pop"}, high quality studio music production, rich instruments, catchy rhythm, clear vocals`
-      : cleaned;
-  return enriched.slice(0, 300);
+function clampSlider(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 50;
+  return Math.min(100, Math.max(0, Math.round(n)));
 }
 
 /**
@@ -229,6 +234,15 @@ export async function POST(request: NextRequest) {
       finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
     }
 
+    // Pastikan struktur lirik lengkap ala Suno (Intro ... Outro, tag per bagian)
+    if (!instrumental) {
+      finalLyrics = ensureSunoStructure(finalLyrics).slice(0, maxLyricsChars);
+    }
+
+    const excludeStyles = (body.excludeStyles || "").trim().slice(0, 80);
+    const weirdness = clampSlider(body.weirdness);
+    const styleInfluence = clampSlider(body.styleInfluence);
+
     const songId = `song-${randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
     const palette = pickCoverPalette(songId + finalTitle);
@@ -250,6 +264,10 @@ export async function POST(request: NextRequest) {
       favoritedBy: [],
       quality,
       targetDuration,
+      excludeStyles,
+      weirdness,
+      styleInfluence,
+      ...(body.versionLabel ? { versionLabel: body.versionLabel } : {}),
       modelId: qualityMeta.modelId,
       costPoints,
       ...(body.parentSongId ? { parentSongId: body.parentSongId } : {}),
@@ -275,7 +293,12 @@ export async function POST(request: NextRequest) {
     if (falApiKey) {
       try {
         const falClient = createFalClient({ credentials: falApiKey });
-        const falPrompt = buildMiniMaxStylePrompt(finalStyle);
+        const falPrompt = composeStylePrompt({
+          style: finalStyle,
+          excludeStyles,
+          weirdness,
+          styleInfluence,
+        });
 
         const queueInput: Record<string, unknown> =
           quality === "pro"

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  ChevronDown,
   Crown,
   Disc3,
   FastForward,
@@ -31,6 +32,10 @@ export interface CreateSongPayload {
   lyrics: string;
   style: string;
   instrumental: boolean;
+  excludeStyles: string;
+  weirdness: number;
+  styleInfluence: number;
+  versions: 1 | 2;
   parentSongId?: string;
   parentSongTitle?: string;
 }
@@ -92,6 +97,11 @@ export function CreateStudioPanel({
     () => extendTarget?.instrumental || false
   );
   const [isGeneratingLyrics, setIsGeneratingLyrics] = useState(false);
+  const [excludeStyles, setExcludeStyles] = useState("");
+  const [weirdness, setWeirdness] = useState(50);
+  const [styleInfluence, setStyleInfluence] = useState(50);
+  const [versions, setVersions] = useState<1 | 2>(1);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const isExtended = targetDuration === "extended_5m";
@@ -99,6 +109,7 @@ export function CreateStudioPanel({
   const effectiveQuality: MusicQuality = isExtended ? "pro" : quality;
   const selectedQuality = QUALITY_CONFIG[effectiveQuality];
   const costPoints = selectedQuality.costPoints;
+  const totalCost = costPoints * versions;
   const maxLyricsChars = DURATION_CONFIG[targetDuration].maxLyricsChars;
 
   const handleAutoLyrics = async () => {
@@ -119,6 +130,10 @@ export function CreateStudioPanel({
         body: JSON.stringify({
           prompt: seedPrompt,
           style: style.trim(),
+      excludeStyles: excludeStyles.trim(),
+      weirdness,
+      styleInfluence,
+      versions,
           instrumental,
           targetDuration,
           ...(extendTarget
@@ -192,9 +207,9 @@ export function CreateStudioPanel({
       return;
     }
 
-    if (points < costPoints) {
+    if (points < totalCost) {
       setLocalError(
-        `Saldo poin Anda (${points}) tidak cukup untuk mode ${selectedQuality.label} (${costPoints} poin). Gunakan tombol Top Up di atas.`
+        `Saldo poin Anda (${points}) tidak cukup untuk ${versions} versi mode ${selectedQuality.label} (${totalCost} poin). Gunakan tombol Top Up di atas.`
       );
       return;
     }
@@ -213,6 +228,10 @@ export function CreateStudioPanel({
       title: title.trim(),
       lyrics: cleanedLyrics,
       style: style.trim(),
+      excludeStyles: excludeStyles.trim(),
+      weirdness,
+      styleInfluence,
+      versions,
       instrumental,
       ...(extendTarget
         ? {
@@ -539,6 +558,73 @@ export function CreateStudioPanel({
               </div>
             </div>
 
+            {/* Exclude Styles ala Suno */}
+            <div>
+              <label className="mb-2 block text-xs font-medium text-zinc-300">
+                Exclude Styles
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={excludeStyles}
+                onChange={(e) => setExcludeStyles(e.target.value)}
+                placeholder="Contoh: heavy metal, autotune, screaming vocals"
+                className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none focus:ring-2 focus:ring-pink-500/20"
+              />
+            </div>
+
+            {/* Advanced Options ala Suno */}
+            <div className="rounded-xl border border-zinc-800/80 bg-[#09090b]/60">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium text-zinc-300"
+              >
+                <span>Advanced Options</span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${
+                    showAdvanced ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showAdvanced && (
+                <div className="space-y-3 border-t border-zinc-800/80 px-3.5 py-3">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Weirdness</span>
+                      <span className="font-mono text-zinc-200">{weirdness}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={weirdness}
+                      onChange={(e) => setWeirdness(Number(e.target.value))}
+                      aria-label="Weirdness"
+                      className="h-1.5 w-full cursor-pointer accent-pink-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Style Influence</span>
+                      <span className="font-mono text-zinc-200">
+                        {styleInfluence}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={styleInfluence}
+                      onChange={(e) => setStyleInfluence(Number(e.target.value))}
+                      aria-label="Style Influence"
+                      className="h-1.5 w-full cursor-pointer accent-amber-500"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Judul Lagu */}
             <div>
               <label className="mb-2 block text-xs font-medium text-zinc-300">
@@ -561,11 +647,29 @@ export function CreateStudioPanel({
           </div>
         )}
 
+        {/* Jumlah Versi ala Suno (2 klip per generate) */}
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          {([1, 2] as const).map((count) => (
+            <button
+              key={count}
+              type="button"
+              onClick={() => setVersions(count)}
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                versions === count
+                  ? "border-pink-500/70 bg-pink-500/10 text-pink-200"
+                  : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700"
+              }`}
+            >
+              {count === 1 ? "1 Versi" : "2 Versi (A/B ala Suno)"}
+            </button>
+          ))}
+        </div>
+
         {/* Tombol Submit */}
         <button
           type="submit"
           disabled={isGenerating}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-amber-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-pink-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 via-pink-600 to-amber-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-pink-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isGenerating ? (
             <>
@@ -581,8 +685,8 @@ export function CreateStudioPanel({
               )}
               <span>
                 {extendTarget
-                  ? `Lanjutkan Lagu (${costPoints} Poin)`
-                  : `Buat Lagu (${costPoints} Poin)`}
+                  ? `Lanjutkan Lagu (${totalCost} Poin)`
+                  : `Buat Lagu (${totalCost} Poin)`}
               </span>
             </>
           )}

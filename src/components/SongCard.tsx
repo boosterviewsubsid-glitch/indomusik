@@ -141,6 +141,11 @@ export function SongCard({
               Pro Studio
             </span>
           )}
+          {song.versionLabel && (
+            <span className="rounded-full border border-pink-500/30 bg-pink-500/15 px-2 py-0.5 text-[10px] font-semibold text-pink-300">
+              {song.versionLabel}
+            </span>
+          )}
           {song.parentSongTitle && (
             <span className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/15 px-2 py-0.5 text-[10px] font-medium text-purple-300">
               <FastForward className="h-2.5 w-2.5" />
@@ -166,7 +171,21 @@ export function SongCard({
           )}
         </div>
 
-        <p className="mt-1 line-clamp-1 text-xs text-zinc-400">{song.style}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {song.style
+            .split(",")
+            .map((t) => t.trim())
+            .filter((t) => t && t.length <= 28)
+            .slice(0, 5)
+            .map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full bg-zinc-800/80 px-2 py-0.5 text-[10px] text-zinc-300"
+              >
+                {tag}
+              </span>
+            ))}
+        </div>
         {isFailed && song.errorMessage && (
           <p className="mt-1 line-clamp-2 text-[11px] text-rose-400">
             {song.errorMessage}

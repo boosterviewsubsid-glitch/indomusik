@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { LyricsGenerationResult, TargetDuration } from "@/types/music";
+import { ensureSunoStructure } from "@/lib/lyrics-structure";
 
 interface GenerateLyricsInput {
   prompt: string;
@@ -385,7 +386,7 @@ Preferred style (optional): "${input.style || "any"}"`
   [Verse 2 - Dynamic Groove]
   [Bridge - Emotional Climax]
   [Outro - Fade Out]
-  Place each metatag on its own line.${lengthGuide}${extendContext}
+  Place each metatag on its own line. ALWAYS begin with an [Intro ...] tag and ALWAYS finish with an [Outro ...] tag, exactly like a Suno song structure; every sung section needs a descriptive tag.${lengthGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`;
 
@@ -406,7 +407,7 @@ Preferred style (optional): "${input.style || "any"}"`;
       ? isExtended
         ? (parsed.lyrics || EXTENDED_INSTRUMENTAL_STRUCTURE).trim().slice(0, maxLyrics)
         : ""
-      : (parsed.lyrics || "").trim().slice(0, maxLyrics);
+        : ensureSunoStructure((parsed.lyrics || "").trim()).slice(0, maxLyrics);
 
     return {
       title: parsed.title.trim(),

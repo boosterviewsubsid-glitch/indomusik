@@ -19,6 +19,10 @@ export interface Song {
   favoritedBy: string[];
   quality?: MusicQuality;
   targetDuration?: TargetDuration;
+  excludeStyles?: string;
+  weirdness?: number;
+  styleInfluence?: number;
+  versionLabel?: string;
   modelId?: string;
   costPoints?: number;
   parentSongId?: string;
