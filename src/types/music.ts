@@ -32,6 +32,7 @@ export interface Song {
   parentSongId?: string;
   parentSongTitle?: string;
   part1AudioUrl?: string;
+  segmentAudioUrls?: string[];
   extendedStage?: number;
   externalId?: string;
   errorMessage?: string;

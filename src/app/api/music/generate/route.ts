@@ -8,7 +8,6 @@ import { pickCoverPalette } from "@/lib/demo-store";
 import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
   crossfadeAudioSegments,
-  postprocessAudioSegments,
   uploadFinalSongAudio,
 } from "@/lib/music-postprocessor";
 import { preprocessMusicGeneration } from "@/lib/music-preprocessor";
@@ -143,6 +142,38 @@ function extractErrorMessage(err: unknown, prefixLabel: string): string {
     : `${prefixLabel}: ${rawMsg}`;
 }
 
+const TARGET_EXTENDED_MIN_SECONDS = 300;
+const MAX_EXTEND_STAGES = 5;
+
+function buildContinuationLyricsForStage(
+  fullLyrics: string,
+  stageIndex: number,
+  instrumental: boolean
+): string {
+  if (instrumental) {
+    if (stageIndex === 1) {
+      return "[Intro - Extended Instrumental]\n\n[Main Theme]\n\n[Instrumental Break & Solo]";
+    }
+    if (stageIndex === 2) {
+      return "[Bridge]\n\n[Extended Musical Solo]\n\n[Climax Theme]";
+    }
+    return "[Extended Musical Solo]\n\n[Climax Theme]\n\n[Outro - Long Fade Out]";
+  }
+
+  const lines = fullLyrics.split("\n");
+  const midpoint = Math.ceil(lines.length / 2);
+  if (stageIndex === 1) {
+    return lines.slice(0, midpoint).join("\n").trim() || fullLyrics;
+  }
+  if (stageIndex === 2) {
+    return lines.slice(midpoint).join("\n").trim() || fullLyrics;
+  }
+
+  const sungLines = lines.filter((l) => l.trim() && !/^\[.*\]$/.test(l.trim()));
+  const chorusTail = sungLines.slice(-6).join("\n");
+  return `[Extended Musical Solo]\n\n[Double Chorus Finale]\n${chorusTail}\n\n[Outro - Long Fade Out]`;
+}
+
 function buildLyriaPrompt(options: {
   title: string;
   soundDescription: string;
@@ -152,7 +183,7 @@ function buildLyriaPrompt(options: {
   instrumental: boolean;
   lyrics: string;
   parentSong: Song | null;
-  partStage?: "part1" | "part2" | "part3";
+  stageNumber?: number;
 }): string {
   const vocalInstruction = options.instrumental
     ? "Purely instrumental composition, NO vocals or singing."
@@ -169,12 +200,10 @@ function buildLyriaPrompt(options: {
     : "";
 
   const stageNote =
-    options.partStage === "part1"
-      ? "\nSection focus (Part 1 of 2): Build the extended instrumental intro, first verse, pre-chorus, chorus, and mid-song instrumental break."
-      : options.partStage === "part2"
-      ? "\nSection focus (Part 2 of 2): Seamlessly continue from Part 1 into the bridge, extended musical solo, final verse, double chorus finale, and long fade-out outro."
-      : options.partStage === "part3"
-      ? "\nSection focus (Part 3 - Extended Outro & Solo): Continue seamlessly with an extended expressive musical solo, triumphant double chorus encore, and gradual long fade-out outro."
+    options.stageNumber === 1
+      ? "\nSection focus (Part 1): Build the extended instrumental intro, first verse, pre-chorus, chorus, and mid-song instrumental break."
+      : options.stageNumber && options.stageNumber >= 2
+      ? `\nSection focus (Continuation Part ${options.stageNumber}): Seamlessly continue from the previous section with matching tempo, key, vocal timbre, solo dynamics, and smooth transition toward the finale.`
       : "";
 
   return `Create a full studio-quality music track titled "${options.title}".
@@ -250,12 +279,13 @@ async function generateWithLyria3Pro(options: {
     };
   }
 
-  // Untuk durasi Full Extended (5-6 menit): render tahap 1, cek durasi, dan sambung otomatis bila < 300 detik
-  const lines = options.lyrics.split("\n");
-  const midpoint = Math.ceil(lines.length / 2);
-  const part1Lyrics = lines.slice(0, midpoint).join("\n").trim() || options.lyrics;
-  const part2Lyrics = lines.slice(midpoint).join("\n").trim() || options.lyrics;
-
+  // Loop auto-extend otomatis sampai total durasi >= 300 detik (5 menit)
+  const startTime = Date.now();
+  const stage1Lyrics = buildContinuationLyricsForStage(
+    options.lyrics,
+    1,
+    options.instrumental
+  );
   const part1 = await callLyria3ProSingle(
     ai,
     buildLyriaPrompt({
@@ -265,76 +295,53 @@ async function generateWithLyria3Pro(options: {
       mixingGuide: options.mixingGuide,
       vocalGender: options.vocalGender,
       instrumental: options.instrumental,
-      lyrics: part1Lyrics,
+      lyrics: stage1Lyrics,
       parentSong: options.parentSong,
-      partStage: "part1",
+      stageNumber: 1,
     })
   );
 
   const buffers: Buffer[] = [part1.buffer];
-  let totalDuration = measureAudioBufferDurationSeconds(part1.buffer);
+  let stitched = await crossfadeAudioSegments(buffers, 2.5);
+  let stage = 2;
 
-  if (totalDuration < 300) {
+  while (
+    stitched.duration < TARGET_EXTENDED_MIN_SECONDS &&
+    stage <= MAX_EXTEND_STAGES &&
+    Date.now() - startTime < 235000
+  ) {
     try {
-      const part2 = await callLyria3ProSingle(
+      const stageLyrics = buildContinuationLyricsForStage(
+        options.lyrics,
+        stage,
+        options.instrumental
+      );
+      const nextPart = await callLyria3ProSingle(
         ai,
         buildLyriaPrompt({
-          title: `${options.title} (Bagian 2)`,
+          title: `${options.title} (Bagian ${stage})`,
           soundDescription: options.soundDescription,
           dynamicsGuide: options.dynamicsGuide,
           mixingGuide: options.mixingGuide,
           vocalGender: options.vocalGender,
           instrumental: options.instrumental,
-          lyrics: part2Lyrics,
+          lyrics: stageLyrics,
           parentSong: options.parentSong,
-          partStage: "part2",
+          stageNumber: stage,
         })
       );
-      buffers.push(part2.buffer);
-      totalDuration = postprocessAudioSegments(buffers).duration;
-    } catch (stage2Err) {
+      buffers.push(nextPart.buffer);
+      stitched = await crossfadeAudioSegments(buffers, 2.5);
+      stage += 1;
+    } catch (stageErr) {
       console.warn(
-        "[Lyria 3 Pro] Tahap 2 gagal, menggunakan audio Tahap 1:",
-        stage2Err instanceof Error ? stage2Err.message : stage2Err
+        `[Lyria 3 Pro] Auto-extend tahap ${stage} berhenti lebih awal:`,
+        stageErr instanceof Error ? stageErr.message : stageErr
       );
+      break;
     }
   }
 
-  // Jika gabungan Tahap 1 + 2 masih di bawah 5 menit (< 285 detik), lakukan penyambungan Tahap 3
-  if (buffers.length === 2 && totalDuration > 0 && totalDuration < 285) {
-    try {
-      const encoreLyrics = options.instrumental
-        ? "[Extended Musical Solo]\n\n[Climax Theme]\n\n[Outro - Long Fade Out]"
-        : `[Extended Musical Solo]\n\n[Double Chorus Finale]\n${part2Lyrics
-            .split("\n")
-            .filter((l) => l.trim() && !/^\[.*\]$/.test(l.trim()))
-            .slice(-6)
-            .join("\n")}\n\n[Outro - Long Fade Out]`;
-
-      const part3 = await callLyria3ProSingle(
-        ai,
-        buildLyriaPrompt({
-          title: `${options.title} (Finale)`,
-          soundDescription: options.soundDescription,
-          dynamicsGuide: options.dynamicsGuide,
-          mixingGuide: options.mixingGuide,
-          vocalGender: options.vocalGender,
-          instrumental: options.instrumental,
-          lyrics: encoreLyrics,
-          parentSong: options.parentSong,
-          partStage: "part3",
-        })
-      );
-      buffers.push(part3.buffer);
-    } catch (stage3Err) {
-      console.warn(
-        "[Lyria 3 Pro] Tahap 3 opsional dilewati:",
-        stage3Err instanceof Error ? stage3Err.message : stage3Err
-      );
-    }
-  }
-
-  const stitched = await crossfadeAudioSegments(buffers, 2.5);
   return {
     buffer: stitched.buffer,
     mimeType: part1.mimeType,
@@ -582,14 +589,13 @@ export async function POST(request: NextRequest) {
         const falModelId = "fal-ai/minimax-music/v2";
         const falPrompt = preprocessed.minimaxSoundPrompt;
 
-        // Untuk Full Extended (5-6 menit), kirim bagian pertama lirik pada Tahap 1
-        // lalu webhook otomatis melanjutkan Tahap 2 di latar belakang & menggabungkannya dengan crossfade
-        let stage1Lyrics = finalLyrics || finalTitle;
-        if (isExtended && !instrumental) {
-          const allLines = stage1Lyrics.split("\n");
-          const mid = Math.ceil(allLines.length / 2);
-          stage1Lyrics = allLines.slice(0, mid).join("\n").trim() || stage1Lyrics;
-        }
+        const stage1Lyrics = isExtended
+          ? buildContinuationLyricsForStage(
+              finalLyrics || finalTitle,
+              1,
+              instrumental
+            )
+          : finalLyrics || finalTitle;
 
         const queueInput: { prompt: string; lyrics_prompt: string } = {
           prompt: falPrompt,

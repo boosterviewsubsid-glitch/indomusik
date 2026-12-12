@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createFalClient } from "@fal-ai/client";
 import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
-  cleanupTemporaryPart1,
+  cleanupTemporarySegments,
   crossfadeAudioSegments,
   uploadFinalSongAudio,
-  uploadTemporaryPart1,
+  uploadTemporarySegment,
 } from "@/lib/music-postprocessor";
 import {
   getSongById,
@@ -13,6 +13,9 @@ import {
   updateSongRecord,
 } from "@/lib/songs-repository";
 import { GENERATION_COST_POINTS } from "@/types/music";
+
+const TARGET_EXTENDED_MIN_SECONDS = 300;
+const MAX_EXTEND_STAGES = 5;
 
 interface FalWebhookPayload {
   songId?: string;
@@ -74,13 +77,61 @@ async function downloadAudioBuffer(
   };
 }
 
-function extractSecondHalfLyrics(lyrics: string): string {
+function buildNextStageLyrics(
+  lyrics: string,
+  nextStage: number,
+  instrumental: boolean
+): string {
+  if (instrumental) {
+    return "[Extended Musical Solo]\n\n[Climax Theme]\n\n[Outro - Long Fade Out]";
+  }
   const lines = lyrics.split("\n");
   const midpoint = Math.ceil(lines.length / 2);
-  return (
-    lines.slice(midpoint).join("\n").trim() ||
-    "[Bridge]\n\n[Extended Musical Solo]\n\n[Double Chorus Finale]\n\n[Outro - Long Fade Out]"
-  );
+  if (nextStage === 2) {
+    return (
+      lines.slice(midpoint).join("\n").trim() ||
+      "[Bridge]\n\n[Extended Musical Solo]\n\n[Double Chorus Finale]\n\n[Outro - Long Fade Out]"
+    );
+  }
+  const sungLines = lines.filter((l) => l.trim() && !/^\[.*\]$/.test(l.trim()));
+  const chorusTail = sungLines.slice(-6).join("\n");
+  return `[Extended Musical Solo]\n\n[Double Chorus Finale]\n${chorusTail}\n\n[Outro - Long Fade Out]`;
+}
+
+async function finalizeSegmentsAsCompleted(options: {
+  songId: string;
+  userId: string;
+  segmentUrls: string[];
+  extraBuffer?: Buffer;
+  contentType?: string;
+  fallbackUrl?: string;
+}): Promise<{ audioUrl: string; duration: number }> {
+  const buffers: Buffer[] = [];
+  for (const url of options.segmentUrls) {
+    const dl = await downloadAudioBuffer(url);
+    buffers.push(dl.buffer);
+  }
+  if (options.extraBuffer) {
+    buffers.push(options.extraBuffer);
+  }
+
+  const stitched = await crossfadeAudioSegments(buffers, 2.5);
+  const permanentUrl = await uploadFinalSongAudio({
+    userId: options.userId,
+    songId: options.songId,
+    buffer: stitched.buffer,
+    contentType: options.contentType || "audio/mpeg",
+    fallbackUrl: options.fallbackUrl || options.segmentUrls[0],
+  });
+
+  await cleanupTemporarySegments(options.userId, options.songId, MAX_EXTEND_STAGES);
+  await updateSongRecord(options.songId, {
+    status: "completed",
+    audioUrl: permanentUrl,
+    duration: stitched.duration,
+  });
+
+  return { audioUrl: permanentUrl, duration: stitched.duration };
 }
 
 export async function POST(request: NextRequest) {
@@ -105,7 +156,14 @@ export async function POST(request: NextRequest) {
     }
 
     const targetUserId = searchParams.get("userId") || body.userId || song.userId;
-    const extendStage = Number(searchParams.get("extendStage") || "1");
+    const extendStage = Math.max(1, Number(searchParams.get("extendStage") || "1"));
+    const previousSegmentUrls =
+      song.segmentAudioUrls && song.segmentAudioUrls.length > 0
+        ? song.segmentAudioUrls
+        : song.part1AudioUrl
+        ? [song.part1AudioUrl]
+        : [];
+
     const rawStatus = (body.status || "").toUpperCase();
     const isOk = rawStatus === "OK" || rawStatus === "COMPLETED" || rawStatus === "";
     const isFailed =
@@ -116,18 +174,19 @@ export async function POST(request: NextRequest) {
 
     const refundAmount = song.costPoints || GENERATION_COST_POINTS;
 
-    // Jika tahap 2 penyambungan gagal, selesaikan dengan audio tahap 1 yang sudah tersimpan
+    // Jika tahap lanjutan gagal, gabungkan semua segmen yang sudah berhasil dan selesaikan
     if (isFailed) {
-      if (extendStage >= 2 && song.part1AudioUrl) {
-        await updateSongRecord(songId, {
-          status: "completed",
-          audioUrl: song.part1AudioUrl,
+      if (extendStage >= 2 && previousSegmentUrls.length > 0) {
+        const finalized = await finalizeSegmentsAsCompleted({
+          songId,
+          userId: targetUserId,
+          segmentUrls: previousSegmentUrls,
         });
         return NextResponse.json({
           received: true,
           status: "completed",
-          audioUrl: song.part1AudioUrl,
-          note: "Stage 2 gagal, menggunakan audio tahap 1.",
+          ...finalized,
+          note: `Stage ${extendStage} gagal, diselesaikan dengan ${previousSegmentUrls.length} segmen sebelumnya.`,
         });
       }
 
@@ -145,15 +204,16 @@ export async function POST(request: NextRequest) {
 
     const temporaryAudioUrl = extractAudioUrl(body);
     if (!temporaryAudioUrl) {
-      if (extendStage >= 2 && song.part1AudioUrl) {
-        await updateSongRecord(songId, {
-          status: "completed",
-          audioUrl: song.part1AudioUrl,
+      if (extendStage >= 2 && previousSegmentUrls.length > 0) {
+        const finalized = await finalizeSegmentsAsCompleted({
+          songId,
+          userId: targetUserId,
+          segmentUrls: previousSegmentUrls,
         });
         return NextResponse.json({
           received: true,
           status: "completed",
-          audioUrl: song.part1AudioUrl,
+          ...finalized,
         });
       }
 
@@ -169,37 +229,50 @@ export async function POST(request: NextRequest) {
     }
 
     const downloaded = await downloadAudioBuffer(temporaryAudioUrl);
-    const measuredDuration =
+    const segmentDuration =
       extractAudioDuration(body) ||
       measureAudioBufferDurationSeconds(downloaded.buffer);
 
-    // Penyambungan otomatis Tahap 2 saat target durasi Full Extended (5-6 menit)
-    // namun hasil awal masih di bawah 5 menit (< 300 detik)
+    // Kumpulkan seluruh segmen sejauh ini untuk mengukur total durasi gabungan
+    const priorBuffers: Buffer[] = [];
+    for (const prevUrl of previousSegmentUrls) {
+      const dl = await downloadAudioBuffer(prevUrl);
+      priorBuffers.push(dl.buffer);
+    }
+    const allBuffers = [...priorBuffers, downloaded.buffer];
+    const currentStitched = await crossfadeAudioSegments(allBuffers, 2.5);
+    const totalDurationSoFar = currentStitched.duration || segmentDuration;
+
+    // Loop auto-extend di latar belakang: jika target Full Extended dan total durasi masih < 300 detik
     const falApiKey = (process.env.FAL_KEY || process.env.FAL_AI || "")
       .trim()
       .replace(/^["']|["']$/g, "");
 
     if (
-      extendStage === 1 &&
       song.targetDuration === "extended_5m" &&
-      measuredDuration > 0 &&
-      measuredDuration < 300 &&
-      falApiKey &&
-      !song.part1AudioUrl
+      totalDurationSoFar > 0 &&
+      totalDurationSoFar < TARGET_EXTENDED_MIN_SECONDS &&
+      extendStage < MAX_EXTEND_STAGES &&
+      falApiKey
     ) {
       try {
-        const part1Url =
-          (await uploadTemporaryPart1(
+        const savedSegUrl =
+          (await uploadTemporarySegment(
             targetUserId,
             songId,
+            extendStage,
             downloaded.buffer,
             downloaded.contentType
           )) || temporaryAudioUrl;
 
+        const updatedSegmentUrls = [...previousSegmentUrls, savedSegUrl];
+        const nextStage = extendStage + 1;
+
         await updateSongRecord(songId, {
-          part1AudioUrl: part1Url,
-          extendedStage: 2,
-          duration: measuredDuration,
+          segmentAudioUrls: updatedSegmentUrls,
+          part1AudioUrl: updatedSegmentUrls[0],
+          extendedStage: nextStage,
+          duration: totalDurationSoFar,
         });
 
         const appUrl = (
@@ -209,31 +282,33 @@ export async function POST(request: NextRequest) {
         ).replace(/\/$/, "");
         const nextWebhookUrl = `${appUrl}/api/music/webhook?songId=${encodeURIComponent(
           songId
-        )}&userId=${encodeURIComponent(targetUserId)}&extendStage=2`;
+        )}&userId=${encodeURIComponent(targetUserId)}&extendStage=${nextStage}`;
 
         const falClient = createFalClient({ credentials: falApiKey });
-        const part2Lyrics = song.instrumental
-          ? "[Instrumental]"
-          : extractSecondHalfLyrics(song.lyrics);
+        const nextLyrics = buildNextStageLyrics(
+          song.lyrics,
+          nextStage,
+          song.instrumental
+        );
 
-        const stage2Input = {
+        const nextInput = {
           prompt: song.style.slice(0, 300),
-          lyrics_prompt: part2Lyrics.slice(0, 3500),
+          lyrics_prompt: nextLyrics.slice(0, 3500),
         };
 
         try {
           await falClient.queue.submit("fal-ai/minimax-music/v2", {
             input: {
-              ...stage2Input,
-              reference_audio_url: part1Url,
-            } as typeof stage2Input & Record<string, unknown>,
+              ...nextInput,
+              reference_audio_url: savedSegUrl,
+            } as typeof nextInput & Record<string, unknown>,
             webhookUrl: nextWebhookUrl,
           });
         } catch (refErr) {
           const refStatus = (refErr as { status?: number }).status;
           if (refStatus === 400 || refStatus === 422) {
             await falClient.queue.submit("fal-ai/minimax-music/v2", {
-              input: stage2Input,
+              input: nextInput,
               webhookUrl: nextWebhookUrl,
             });
           } else {
@@ -244,57 +319,40 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({
           received: true,
           status: "processing",
-          extendingStage: 2,
-          initialDuration: measuredDuration,
+          extendingStage: nextStage,
+          totalDurationSoFar,
         });
       } catch (extendErr) {
         console.warn(
-          "[Webhook] Gagal memicu penyambungan Tahap 2, menyelesaikan dengan Tahap 1:",
+          `[Webhook] Gagal memicu auto-extend tahap ${extendStage + 1}, menyelesaikan dengan ${totalDurationSoFar}s:`,
           extendErr instanceof Error ? extendErr.message : extendErr
         );
       }
     }
 
-    // Pasca-pemrosesan: gabungkan Part 1 + Part 2 secara mulus dengan crossfade menjadi 1 file utuh
-    let finalBuffer = downloaded.buffer;
-    let finalDuration = measuredDuration;
-    if (extendStage >= 2 && song.part1AudioUrl) {
-      try {
-        const part1 = await downloadAudioBuffer(song.part1AudioUrl);
-        const stitched = await crossfadeAudioSegments(
-          [part1.buffer, downloaded.buffer],
-          2.5
-        );
-        finalBuffer = stitched.buffer;
-        finalDuration = stitched.duration;
-        await cleanupTemporaryPart1(targetUserId, songId);
-      } catch (stitchErr) {
-        console.warn(
-          "[Webhook] Gagal menggabungkan Part 1 + Part 2:",
-          stitchErr instanceof Error ? stitchErr.message : stitchErr
-        );
-      }
-    }
-
+    // Durasi >= 300 detik (atau batas tahap tercapai): unggah 1 file gabungan final & tandai completed
     const permanentUrl = await uploadFinalSongAudio({
       userId: targetUserId,
       songId,
-      buffer: finalBuffer,
+      buffer: currentStitched.buffer,
       contentType: downloaded.contentType,
       fallbackUrl: temporaryAudioUrl,
     });
 
+    await cleanupTemporarySegments(targetUserId, songId, MAX_EXTEND_STAGES);
+
     await updateSongRecord(songId, {
       status: "completed",
       audioUrl: permanentUrl,
-      duration: finalDuration || song.duration || 0,
+      duration: totalDurationSoFar || song.duration || 0,
     });
 
     return NextResponse.json({
       received: true,
       status: "completed",
       audioUrl: permanentUrl,
-      duration: finalDuration,
+      duration: totalDurationSoFar,
+      segmentsMerged: allBuffers.length,
     });
   } catch (error) {
     console.error("[API /api/music/webhook] Error:", error);

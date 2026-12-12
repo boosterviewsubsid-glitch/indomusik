@@ -184,9 +184,10 @@ export async function uploadFinalSongAudio(options: {
   }
 }
 
-export async function uploadTemporaryPart1(
+export async function uploadTemporarySegment(
   userId: string,
   songId: string,
+  stageIndex: number,
   buffer: Buffer,
   contentType = "audio/mpeg"
 ): Promise<string | null> {
@@ -195,7 +196,7 @@ export async function uploadTemporaryPart1(
 
   try {
     const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const filePath = `songs/${safeUserId}/${songId}_part1.mp3`;
+    const filePath = `songs/${safeUserId}/${songId}_part${stageIndex}.mp3`;
     const bucket = storage.bucket();
     const file = bucket.file(filePath);
 
@@ -209,26 +210,29 @@ export async function uploadTemporaryPart1(
     return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
   } catch (err) {
     console.warn(
-      "[Postprocessor] Gagal mengunggah part1 sementara ke Storage, memakai URL CDN provider:",
+      `[Postprocessor] Gagal mengunggah part${stageIndex} sementara ke Storage, memakai URL CDN provider:`,
       err instanceof Error ? err.message : err
     );
     return null;
   }
 }
 
-export async function cleanupTemporaryPart1(
+export async function cleanupTemporarySegments(
   userId: string,
-  songId: string
+  songId: string,
+  maxStage = 5
 ): Promise<void> {
   const storage = getAdminStorage();
   if (!storage) return;
-  try {
-    const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    await storage
-      .bucket()
-      .file(`songs/${safeUserId}/${songId}_part1.mp3`)
-      .delete({ ignoreNotFound: true });
-  } catch {
-    // Abaikan jika file sementara sudah tidak ada
-  }
+  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const bucket = storage.bucket();
+
+  await Promise.all(
+    Array.from({ length: maxStage }, (_, idx) =>
+      bucket
+        .file(`songs/${safeUserId}/${songId}_part${idx + 1}.mp3`)
+        .delete({ ignoreNotFound: true })
+        .catch(() => {})
+    )
+  );
 }
