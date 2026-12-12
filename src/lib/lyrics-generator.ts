@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { LyricsGenerationResult, TargetDuration } from "@/types/music";
-import { ensureSunoStructure } from "@/lib/lyrics-structure";
+import { ensureSongStructure } from "@/lib/lyrics-structure";
 
 interface GenerateLyricsInput {
   prompt: string;
@@ -374,7 +374,7 @@ You may append short musical descriptors after each tag name (e.g. "[Verse 1 - W
 - "lyrics": ${isExtended ? "instrumental structure tags only (see below)" : 'empty string ""'}.${instrumentalGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`
-      : `You are a Grammy-level Indonesian songwriter and music producer (like Suno/Udio prompt engineer). Based on the user's idea, output a valid JSON object with exact keys:
+      : `You are a Grammy-level Indonesian songwriter and music producer (an expert music prompt engineer). Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
 - "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, key instruments, vocal character (gender, tone, delivery), and mood/atmosphere (e.g., "Indonesian Acoustic Pop Ballad, warm and nostalgic, 82 BPM, fingerpicked acoustic guitar, grand piano, lush strings, expressive silky male vocals, polished studio mix"), strictly under 280 characters.
 - "lyrics": Full Indonesian song lyrics with professional musical metatags on every section, such as:
@@ -386,7 +386,7 @@ Preferred style (optional): "${input.style || "any"}"`
   [Verse 2 - Dynamic Groove]
   [Bridge - Emotional Climax]
   [Outro - Fade Out]
-  Place each metatag on its own line. ALWAYS begin with an [Intro ...] tag and ALWAYS finish with an [Outro ...] tag, exactly like a Suno song structure; every sung section needs a descriptive tag.${lengthGuide}${extendContext}
+  Place each metatag on its own line. ALWAYS begin with an [Intro ...] tag and ALWAYS finish with an [Outro ...] tag, following a professional full-song structure; every sung section needs a descriptive tag.${lengthGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`;
 
@@ -407,7 +407,7 @@ Preferred style (optional): "${input.style || "any"}"`;
       ? isExtended
         ? (parsed.lyrics || EXTENDED_INSTRUMENTAL_STRUCTURE).trim().slice(0, maxLyrics)
         : ""
-        : ensureSunoStructure((parsed.lyrics || "").trim()).slice(0, maxLyrics);
+        : ensureSongStructure((parsed.lyrics || "").trim()).slice(0, maxLyrics);
 
     return {
       title: parsed.title.trim(),

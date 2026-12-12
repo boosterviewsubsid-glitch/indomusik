@@ -1,5 +1,5 @@
 /**
- * Memastikan lirik selalu memiliki struktur lengkap ala Suno:
+ * Memastikan lirik selalu memiliki struktur lengkap:
  * - Setiap bagian diawali metatag [Section - Deskripsi] pada baris sendiri.
  * - Selalu dimulai dengan [Intro ...] dan diakhiri [Outro ...].
  * - Lirik polos tanpa tag otomatis dibagi per bait menjadi Verse/Chorus/Bridge.
@@ -16,7 +16,7 @@ const AUTO_SECTION_SEQUENCE = [
 
 const TAG_LINE = /^\[[^\]]+\]$/;
 
-export function ensureSunoStructure(raw: string): string {
+export function ensureSongStructure(raw: string): string {
   const cleaned = raw.replace(/\r\n/g, "\n").trim();
   if (!cleaned) return "";
 
@@ -59,7 +59,7 @@ export function ensureSunoStructure(raw: string): string {
 }
 
 /**
- * Menyusun prompt style MiniMax (maks 300 karakter) dengan pengaturan ala Suno:
+ * Menyusun prompt style MiniMax (maks 300 karakter) dengan pengaturan lanjutan:
  * styles, exclude styles, weirdness, dan style influence.
  */
 export function composeStylePrompt(options: {

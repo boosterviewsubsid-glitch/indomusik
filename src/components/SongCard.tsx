@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   Trash2,
+  Trophy,
 } from "lucide-react";
 import type { Song } from "@/types/music";
 
@@ -25,6 +26,8 @@ interface SongCardProps {
   onPlayToggle: (song: Song) => void;
   onOpenLyrics: (song: Song) => void;
   onExtend: (song: Song) => void;
+  canChooseBest?: boolean;
+  onChooseBest?: (song: Song) => void;
   onToggleFavorite: (songId: string) => void;
   onDelete: (songId: string) => void;
   onDownload: (song: Song) => void;
@@ -47,6 +50,8 @@ export function SongCard({
   onPlayToggle,
   onOpenLyrics,
   onExtend,
+  canChooseBest,
+  onChooseBest,
   onToggleFavorite,
   onDelete,
   onDownload,
@@ -233,6 +238,18 @@ export function SongCard({
                 <span>Putar</span>
               </>
             )}
+          </button>
+        )}
+
+        {isReady && canChooseBest && onChooseBest && (
+          <button
+            type="button"
+            onClick={() => onChooseBest(song)}
+            title="Pilih sebagai versi terbaik"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Pilih Terbaik</span>
           </button>
         )}
 

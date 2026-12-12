@@ -558,7 +558,7 @@ export function CreateStudioPanel({
               </div>
             </div>
 
-            {/* Exclude Styles ala Suno */}
+            {/* Exclude Styles */}
             <div>
               <label className="mb-2 block text-xs font-medium text-zinc-300">
                 Exclude Styles
@@ -573,7 +573,7 @@ export function CreateStudioPanel({
               />
             </div>
 
-            {/* Advanced Options ala Suno */}
+            {/* Advanced Options */}
             <div className="rounded-xl border border-zinc-800/80 bg-[#09090b]/60">
               <button
                 type="button"
@@ -647,7 +647,7 @@ export function CreateStudioPanel({
           </div>
         )}
 
-        {/* Jumlah Versi ala Suno (2 klip per generate) */}
+        {/* Jumlah Versi (2 klip per generate) */}
         <div className="mt-5 grid grid-cols-2 gap-2">
           {([1, 2] as const).map((count) => (
             <button
@@ -660,7 +660,7 @@ export function CreateStudioPanel({
                   : "border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700"
               }`}
             >
-              {count === 1 ? "1 Versi" : "2 Versi (A/B ala Suno)"}
+              {count === 1 ? "1 Versi" : "2 Versi (A/B)"}
             </button>
           ))}
         </div>

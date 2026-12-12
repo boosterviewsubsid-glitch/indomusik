@@ -6,7 +6,7 @@ import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
 import {
   composeStylePrompt,
-  ensureSunoStructure,
+  ensureSongStructure,
 } from "@/lib/lyrics-structure";
 import {
   buildDemoAudioUrl,
@@ -31,6 +31,7 @@ interface GenerateMusicBody {
   weirdness?: number;
   styleInfluence?: number;
   versionLabel?: string;
+  versionGroupId?: string;
   prompt?: string;
   title?: string;
   lyrics?: string;
@@ -234,9 +235,9 @@ export async function POST(request: NextRequest) {
       finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
     }
 
-    // Pastikan struktur lirik lengkap ala Suno (Intro ... Outro, tag per bagian)
+    // Pastikan struktur lirik lengkap (Intro ... Outro, tag per bagian)
     if (!instrumental) {
-      finalLyrics = ensureSunoStructure(finalLyrics).slice(0, maxLyricsChars);
+      finalLyrics = ensureSongStructure(finalLyrics).slice(0, maxLyricsChars);
     }
 
     const excludeStyles = (body.excludeStyles || "").trim().slice(0, 80);
@@ -268,6 +269,7 @@ export async function POST(request: NextRequest) {
       weirdness,
       styleInfluence,
       ...(body.versionLabel ? { versionLabel: body.versionLabel } : {}),
+      ...(body.versionGroupId ? { versionGroupId: body.versionGroupId } : {}),
       modelId: qualityMeta.modelId,
       costPoints,
       ...(body.parentSongId ? { parentSongId: body.parentSongId } : {}),

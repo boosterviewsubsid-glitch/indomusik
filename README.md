@@ -1,6 +1,6 @@
 # Indo Musik — AI Music Generator Studio
 
-Aplikasi web **AI Music Generator** full-stack (seperti Suno AI) yang dibangun dengan **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Lucide React**, **Google Gemini**, dan **Firebase SDK (Client & Admin)** serta siap di-deploy ke **Firebase App Hosting**.
+Aplikasi web **AI Music Generator** full-stack yang dibangun dengan **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Lucide React**, **Google Gemini**, dan **Firebase SDK (Client & Admin)** serta siap di-deploy ke **Firebase App Hosting**.
 
 ## Fitur Utama
 

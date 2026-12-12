@@ -23,6 +23,7 @@ export interface Song {
   weirdness?: number;
   styleInfluence?: number;
   versionLabel?: string;
+  versionGroupId?: string;
   modelId?: string;
   costPoints?: number;
   parentSongId?: string;

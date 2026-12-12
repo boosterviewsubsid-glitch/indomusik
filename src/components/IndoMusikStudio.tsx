@@ -295,7 +295,10 @@ export function IndoMusikStudio() {
 
   // Generate Lagu Baru
   const runSingleGeneration = async (
-    payload: Omit<CreateSongPayload, "versions"> & { versionLabel?: string }
+    payload: Omit<CreateSongPayload, "versions"> & {
+      versionLabel?: string;
+      versionGroupId?: string;
+    }
   ): Promise<Song | null> => {
     setBanner(null);
     try {
@@ -348,7 +351,7 @@ export function IndoMusikStudio() {
     }
   };
 
-  // Generate 1 atau 2 versi (A/B) ala Suno; Versi B memakai lirik & style yang sama
+  // Generate 1 atau 2 versi (A/B); Versi B memakai lirik & style yang sama
   const handleGenerateSong = async (payload: CreateSongPayload) => {
     setIsGenerating(true);
     try {
@@ -366,6 +369,7 @@ export function IndoMusikStudio() {
           lyrics: first.lyrics,
           style: first.style,
           versionLabel: "Versi B",
+          versionGroupId: first.id,
         });
       } else {
         await runSingleGeneration(base);
@@ -452,6 +456,43 @@ export function IndoMusikStudio() {
       setBanner({
         type: "error",
         text: err instanceof Error ? err.message : "Gagal menghapus lagu.",
+      });
+    }
+  };
+
+  // Pilih versi terbaik (A/B): tandai favorit dan opsional hapus versi lainnya
+  const getVersionSiblings = useCallback(
+    (song: Song) => {
+      if (!song.versionLabel) return [];
+      const groupKey = song.versionGroupId || song.id;
+      return songs.filter(
+        (s) =>
+          s.id !== song.id &&
+          s.versionLabel &&
+          (s.versionGroupId || s.id) === groupKey
+      );
+    },
+    [songs]
+  );
+
+  const handleChooseBest = async (song: Song) => {
+    const siblings = getVersionSiblings(song);
+    if (!song.favoritedBy.includes(user.uid)) {
+      await handleToggleFavorite(song.id);
+    }
+    if (siblings.length === 0) return;
+
+    const shouldDelete = window.confirm(
+      `"${song.title}" (${song.versionLabel}) dipilih sebagai versi terbaik dan ditambahkan ke Favorit.\n\nHapus versi lainnya dari koleksi?`
+    );
+    if (shouldDelete) {
+      for (const sibling of siblings) {
+        await handleDeleteSong(sibling.id);
+      }
+    } else {
+      setBanner({
+        type: "success",
+        text: `"${song.title}" (${song.versionLabel}) ditandai sebagai versi terbaik.`,
       });
     }
   };
@@ -726,6 +767,11 @@ export function IndoMusikStudio() {
                   onPlayToggle={playSong}
                   onOpenLyrics={setLyricsSong}
                   onExtend={handleExtendSong}
+                  canChooseBest={
+                    song.status === "completed" &&
+                    getVersionSiblings(song).some((s) => s.status === "completed")
+                  }
+                  onChooseBest={handleChooseBest}
                   onToggleFavorite={handleToggleFavorite}
                   onDelete={handleDeleteSong}
                   onDownload={handleDownload}
