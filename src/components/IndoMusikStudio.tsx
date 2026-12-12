@@ -656,6 +656,8 @@ export function IndoMusikStudio() {
       >
         {/* Panel Kiri: Create Studio */}
         <CreateStudioPanel
+          userId={user.uid}
+          buildAuthHeaders={buildAuthHeaders}
           isGenerating={isGenerating}
           points={user.points}
           extendTarget={null}

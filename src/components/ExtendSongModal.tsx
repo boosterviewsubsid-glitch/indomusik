@@ -148,6 +148,7 @@ export function ExtendSongModal({
       mode: "custom",
       quality: "pro",
       targetDuration: "extended_5m",
+      vocalGender: instrumental ? "auto" : parentSong.vocalGender || "auto",
       prompt: `Lanjutan dari ${parentSong.title}`,
       title: baseTitle.trim() || stripExtendedPrefix(parentSong.title),
       lyrics: lyrics.trim(),

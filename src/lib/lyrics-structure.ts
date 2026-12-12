@@ -1,4 +1,4 @@
-import type { TargetDuration } from "@/types/music";
+import type { TargetDuration, VocalGender } from "@/types/music";
 
 /**
  * Memastikan lirik selalu memiliki struktur lengkap:
@@ -132,12 +132,39 @@ export function expandLyricsForDuration(
   return `${corePart}\n\n${expansionBlocks.join("\n\n")}\n\n${outroPart}`.trim();
 }
 
+const VOCAL_PROMPT_PREFIX: Record<VocalGender, string> = {
+  auto: "",
+  male: "prominent male lead vocals, rich masculine voice",
+  female: "prominent female lead vocals, clear feminine voice",
+  duet: "melodic male and female vocal duet, harmonizing vocals",
+};
+
+/**
+ * Menyisipkan tag [Male Vocal] atau [Female Vocal] ke dalam lirik bila dipilih.
+ */
+export function applyVocalTagToLyrics(
+  lyrics: string,
+  vocalGender: VocalGender
+): string {
+  const trimmed = lyrics.trim();
+  if (!trimmed) return "";
+
+  if (vocalGender === "male" && !/\[male vocal\]/i.test(trimmed)) {
+    return `[Male Vocal]\n${trimmed}`;
+  }
+  if (vocalGender === "female" && !/\[female vocal\]/i.test(trimmed)) {
+    return `[Female Vocal]\n${trimmed}`;
+  }
+  return trimmed;
+}
+
 /**
  * Menyusun prompt style MiniMax (maks 300 karakter) dengan pengaturan lanjutan:
- * styles, exclude styles, weirdness, dan style influence.
+ * karakter vokal (di awal prompt), styles, exclude styles, weirdness, dan style influence.
  */
 export function composeStylePrompt(options: {
   style: string;
+  vocalGender?: VocalGender;
   excludeStyles?: string;
   weirdness?: number;
   styleInfluence?: number;
@@ -147,6 +174,8 @@ export function composeStylePrompt(options: {
     base.length < 30
       ? `${base}, high quality studio music production, rich instruments, catchy rhythm, clear vocals`
       : base;
+
+  const vocalPrefix = VOCAL_PROMPT_PREFIX[options.vocalGender || "auto"];
 
   const extras: string[] = [];
   const weird = options.weirdness ?? 50;
@@ -161,7 +190,8 @@ export function composeStylePrompt(options: {
   const exclude = (options.excludeStyles || "").trim();
   if (exclude) extras.push(`avoid: ${exclude}`);
 
+  const prefix = vocalPrefix ? `${vocalPrefix}, ` : "";
   const suffix = extras.length ? `, ${extras.join(", ")}` : "";
-  const room = Math.max(40, 300 - suffix.length);
-  return `${enrichedBase.slice(0, room)}${suffix}`.slice(0, 300);
+  const room = Math.max(40, 300 - prefix.length - suffix.length);
+  return `${prefix}${enrichedBase.slice(0, room)}${suffix}`.slice(0, 300);
 }

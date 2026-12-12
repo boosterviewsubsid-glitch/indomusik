@@ -5,6 +5,7 @@ import { resolveRequestUser } from "@/lib/auth-server";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
 import {
+  applyVocalTagToLyrics,
   composeStylePrompt,
   ensureSongStructure,
   expandLyricsForDuration,
@@ -23,12 +24,15 @@ import {
   type MusicQuality,
   type Song,
   type TargetDuration,
+  type VocalGender,
 } from "@/types/music";
 
 interface GenerateMusicBody {
   mode?: "simple" | "custom";
   quality?: MusicQuality;
   targetDuration?: TargetDuration;
+  vocalGender?: VocalGender;
+  referenceAudioUrl?: string;
   excludeStyles?: string;
   weirdness?: number;
   styleInfluence?: number;
@@ -68,6 +72,9 @@ function normalizeLyricsForMusic3(rawLyrics: string): string {
     if (!/^\[.*\]$/.test(trimmed)) return line;
 
     const lower = trimmed.toLowerCase();
+    if (lower === "[male vocal]" || lower === "[female vocal]") {
+      return trimmed;
+    }
     if (lower.includes("intro")) return "[intro]";
     if (lower.includes("pre-chorus") || lower.includes("pre chorus"))
       return "[pre-chorus]";
@@ -178,6 +185,18 @@ export async function POST(request: NextRequest) {
     const qualityMeta = QUALITY_CONFIG[quality];
     const costPoints = qualityMeta.costPoints;
     const instrumental = Boolean(body.instrumental);
+    const vocalGender: VocalGender =
+      !instrumental &&
+      (body.vocalGender === "male" ||
+        body.vocalGender === "female" ||
+        body.vocalGender === "duet")
+        ? body.vocalGender
+        : "auto";
+    const uploadedReferenceUrl =
+      typeof body.referenceAudioUrl === "string" &&
+      /^https:\/\//i.test(body.referenceAudioUrl.trim())
+        ? body.referenceAudioUrl.trim()
+        : undefined;
 
     // Fitur Lanjutkan (Extend): validasi lagu induk
     let parentSong: Song | null = null;
@@ -267,7 +286,7 @@ export async function POST(request: NextRequest) {
       finalTitle = `[Part 2 / Extended] ${baseTitle || parentSong.title}`;
     }
 
-    // Pastikan struktur lirik lengkap (Intro ... Outro, tag per bagian)
+    // Pastikan struktur lirik lengkap (Intro ... Outro, tag per bagian) & tag vokal
     if (!instrumental) {
       finalLyrics = ensureSongStructure(finalLyrics, {
         requireIntro: !parentSong,
@@ -276,7 +295,10 @@ export async function POST(request: NextRequest) {
       if (!parentSong) {
         finalLyrics = expandLyricsForDuration(finalLyrics, targetDuration);
       }
-      finalLyrics = finalLyrics.slice(0, maxLyricsChars);
+      finalLyrics = applyVocalTagToLyrics(finalLyrics, vocalGender).slice(
+        0,
+        maxLyricsChars
+      );
     }
 
     const excludeStyles = (body.excludeStyles || "").trim().slice(0, 80);
@@ -304,6 +326,8 @@ export async function POST(request: NextRequest) {
       favoritedBy: [],
       quality,
       targetDuration,
+      vocalGender,
+      ...(uploadedReferenceUrl ? { referenceAudioUrl: uploadedReferenceUrl } : {}),
       excludeStyles,
       weirdness,
       styleInfluence,
@@ -337,6 +361,7 @@ export async function POST(request: NextRequest) {
         const falClient = createFalClient({ credentials: falApiKey });
         const falPrompt = composeStylePrompt({
           style: finalStyle,
+          vocalGender: instrumental ? "auto" : vocalGender,
           excludeStyles,
           weirdness,
           styleInfluence,
@@ -366,18 +391,19 @@ export async function POST(request: NextRequest) {
         const submitToFal = (input: Record<string, unknown>) =>
           falClient.queue.submit(qualityMeta.modelId, { input, webhookUrl });
 
-        // Extend: teruskan audio lagu induk sebagai referensi bila URL publik (https)
-        const referenceAudioUrl =
-          parentSong?.audioUrl && /^https:\/\//i.test(parentSong.audioUrl)
+        // Teruskan audio referensi (dari unggahan pengguna atau lagu induk Extend) ke fal.ai
+        const effectiveReferenceUrl =
+          uploadedReferenceUrl ||
+          (parentSong?.audioUrl && /^https:\/\//i.test(parentSong.audioUrl)
             ? parentSong.audioUrl
-            : null;
+            : null);
 
         let queueResult;
-        if (referenceAudioUrl) {
+        if (effectiveReferenceUrl) {
           try {
             queueResult = await submitToFal({
               ...queueInput,
-              reference_audio_url: referenceAudioUrl,
+              reference_audio_url: effectiveReferenceUrl,
             });
             referenceUsed = true;
           } catch (refErr) {

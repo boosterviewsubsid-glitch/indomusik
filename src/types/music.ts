@@ -1,6 +1,7 @@
 export type SongStatus = "processing" | "completed" | "failed";
 export type MusicQuality = "standard" | "pro";
 export type TargetDuration = "short" | "standard" | "extended_5m";
+export type VocalGender = "auto" | "male" | "female" | "duet";
 
 export interface Song {
   id: string;
@@ -19,6 +20,8 @@ export interface Song {
   favoritedBy: string[];
   quality?: MusicQuality;
   targetDuration?: TargetDuration;
+  vocalGender?: VocalGender;
+  referenceAudioUrl?: string;
   excludeStyles?: string;
   weirdness?: number;
   styleInfluence?: number;
@@ -106,6 +109,17 @@ export const DURATION_CONFIG: Record<
     maxLyricsChars: 3500,
   },
 };
+
+export const VOCAL_GENDER_OPTIONS: Array<{
+  id: VocalGender;
+  label: string;
+  hint: string;
+}> = [
+  { id: "auto", label: "Otomatis", hint: "Sesuai genre" },
+  { id: "male", label: "Vokal Pria", hint: "Suara maskulin" },
+  { id: "female", label: "Vokal Wanita", hint: "Suara jernih" },
+  { id: "duet", label: "Duet Pria & Wanita", hint: "Harmoni vokal" },
+];
 
 export const GENERATION_COST_POINTS = QUALITY_CONFIG.standard.costPoints;
 export const INITIAL_FREE_POINTS = 50;
