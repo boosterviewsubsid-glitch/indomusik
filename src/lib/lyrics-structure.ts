@@ -202,3 +202,150 @@ export function expandLyricsForDuration(
 
   return `${corePart}\n\n${expansionBlocks.join("\n\n")}\n\n${outroPart}`.trim();
 }
+
+export const EXTENDED_5M_SKELETON = `[Intro - Extended Instrumental]
+
+[Verse 1]
+
+[Pre-Chorus]
+
+[Chorus]
+
+[Instrumental Break & Solo]
+
+[Verse 2]
+
+[Pre-Chorus]
+
+[Chorus]
+
+[Bridge]
+
+[Extended Musical Solo]
+
+[Verse 3]
+
+[Chorus]
+
+[Double Chorus Finale]
+
+[Outro - Long Fade Out]`;
+
+/**
+ * Memperpanjang struktur lirik untuk target durasi Full Extended (5–6 Menit):
+ * memastikan adanya [Intro - Extended Instrumental], tiga [Verse],
+ * [Instrumental Break & Solo], [Extended Musical Solo], [Double Chorus Finale],
+ * dan [Outro - Long Fade Out].
+ */
+export function upgradeLyricsToExtended5m(rawLyrics: string): string {
+  const trimmed = rawLyrics.trim();
+  if (!trimmed) {
+    return EXTENDED_5M_SKELETON;
+  }
+
+  const structured = ensureSongStructure(trimmed);
+  const lines = structured.split("\n");
+
+  const extractBlock = (pattern: RegExp): string => {
+    const collected: string[] = [];
+    let active = false;
+    for (const line of lines) {
+      const t = line.trim();
+      if (TAG_LINE.test(t)) {
+        if (pattern.test(t)) {
+          active = true;
+          continue;
+        }
+        if (active) break;
+      } else if (active && t) {
+        collected.push(t);
+      }
+    }
+    return collected.join("\n").trim();
+  };
+
+  const sungLines = lines.filter((l) => l.trim() && !TAG_LINE.test(l.trim()));
+  const chorusText = extractBlock(/chorus|reff/i) || sungLines.slice(-4).join("\n");
+  const verseCount = lines.filter(
+    (l) => TAG_LINE.test(l.trim()) && /\[verse/i.test(l)
+  ).length;
+  const hasBreakSolo = lines.some(
+    (l) =>
+      TAG_LINE.test(l.trim()) &&
+      /\[instrumental break/i.test(l)
+  );
+  const hasExtendedSolo = lines.some(
+    (l) =>
+      TAG_LINE.test(l.trim()) &&
+      /\[extended (?:musical )?solo/i.test(l)
+  );
+  const hasDoubleChorus = lines.some(
+    (l) =>
+      TAG_LINE.test(l.trim()) &&
+      /\[double chorus/i.test(l)
+  );
+  const hasBridge = lines.some(
+    (l) => TAG_LINE.test(l.trim()) && /\[bridge/i.test(l)
+  );
+
+  // Upgrade [Intro...] dan [Outro...] ke versi Extended
+  const upgradedLines = lines.map((line) => {
+    const t = line.trim();
+    if (TAG_LINE.test(t) && /^\[intro(?:\b|\s*-)/i.test(t)) {
+      return "[Intro - Extended Instrumental]";
+    }
+    if (TAG_LINE.test(t) && /^\[outro(?:\b|\s*-)/i.test(t)) {
+      return "[Outro - Long Fade Out]";
+    }
+    return line;
+  });
+
+  const outroIdx = upgradedLines.findLastIndex(
+    (l) => TAG_LINE.test(l.trim()) && /\[outro/i.test(l)
+  );
+  const bodyBeforeOutro = (
+    outroIdx !== -1 ? upgradedLines.slice(0, outroIdx) : upgradedLines
+  )
+    .join("\n")
+    .trim();
+  const outroSection =
+    outroIdx !== -1
+      ? upgradedLines.slice(outroIdx).join("\n").trim()
+      : "[Outro - Long Fade Out]";
+
+  const additions: string[] = [];
+
+  if (!hasBreakSolo) {
+    additions.push("[Instrumental Break & Solo]");
+  }
+
+  if (verseCount < 2 && sungLines.length > 0) {
+    additions.push(`[Verse 2]\n${sungLines.slice(0, 4).join("\n")}`);
+  }
+
+  if (!hasBridge && chorusText) {
+    additions.push(`[Bridge]\n${chorusText.split("\n").slice(0, 2).join("\n")}`);
+  }
+
+  if (!hasExtendedSolo) {
+    additions.push("[Extended Musical Solo]");
+  }
+
+  if (verseCount < 3 && sungLines.length > 0) {
+    const verse3Lines =
+      sungLines.length >= 6
+        ? sungLines.slice(2, 6).join("\n")
+        : sungLines.slice(0, 4).join("\n");
+    additions.push(`[Verse 3]\n${verse3Lines}`);
+  }
+
+  if (!hasDoubleChorus && chorusText) {
+    additions.push(`[Double Chorus Finale]\n${chorusText}\n${chorusText}`);
+  }
+
+  if (additions.length === 0) {
+    return `${bodyBeforeOutro}\n\n${outroSection}`.trim();
+  }
+
+  return `${bodyBeforeOutro}\n\n${additions.join("\n\n")}\n\n${outroSection}`.trim();
+}

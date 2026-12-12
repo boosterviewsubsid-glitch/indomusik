@@ -20,7 +20,10 @@ import {
   Zap,
 } from "lucide-react";
 import { storage } from "@/lib/firebase-client";
-import { ensureSongStructure } from "@/lib/lyrics-structure";
+import {
+  ensureSongStructure,
+  upgradeLyricsToExtended5m,
+} from "@/lib/lyrics-structure";
 import {
   DURATION_CONFIG,
   MUSIC_STYLE_TAGS,
@@ -300,7 +303,18 @@ export function CreateStudioPanel({
 
   const handleNormalizeLyricsStructure = () => {
     if (!lyrics.trim()) return;
-    setLyrics(ensureSongStructure(lyrics));
+    setLyrics(
+      targetDuration === "extended_5m"
+        ? upgradeLyricsToExtended5m(lyrics)
+        : ensureSongStructure(lyrics)
+    );
+  };
+
+  const handleSelectTargetDuration = (nextDuration: TargetDuration) => {
+    setTargetDuration(nextDuration);
+    if (nextDuration === "extended_5m" && !instrumental) {
+      setLyrics((prev) => upgradeLyricsToExtended5m(prev));
+    }
   };
 
   const handleStyleTagClick = (tag: string) => {
@@ -453,7 +467,7 @@ export function CreateStudioPanel({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setTargetDuration(key)}
+                  onClick={() => handleSelectTargetDuration(key)}
                   className={`flex flex-col items-start rounded-xl border p-2 text-left transition ${
                     isSelected
                       ? key === "extended_5m"

@@ -31,6 +31,8 @@ export interface Song {
   costPoints?: number;
   parentSongId?: string;
   parentSongTitle?: string;
+  part1AudioUrl?: string;
+  extendedStage?: number;
   externalId?: string;
   errorMessage?: string;
   createdAt: string;
@@ -105,7 +107,7 @@ export const DURATION_CONFIG: Record<
   },
   extended_5m: {
     label: "Full Extended",
-    hint: "Hingga 5 Menit",
+    hint: "5–6 Menit",
     maxLyricsChars: 3500,
   },
 };

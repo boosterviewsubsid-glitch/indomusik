@@ -6,6 +6,10 @@ import { resolveRequestUser } from "@/lib/auth-server";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
+import {
+  concatMp3Buffers,
+  measureAudioBufferDurationSeconds,
+} from "@/lib/audio-utils";
 import { preprocessMusicGeneration } from "@/lib/music-preprocessor";
 import {
   buildDemoAudioUrl,
@@ -145,7 +149,7 @@ function buildLyriaPrompt(options: {
   instrumental: boolean;
   lyrics: string;
   parentSong: Song | null;
-  partStage?: "part1" | "part2";
+  partStage?: "part1" | "part2" | "part3";
 }): string {
   const vocalInstruction = options.instrumental
     ? "Purely instrumental composition, NO vocals or singing."
@@ -163,9 +167,11 @@ function buildLyriaPrompt(options: {
 
   const stageNote =
     options.partStage === "part1"
-      ? "\nSection focus (Part 1 of 2): Build the opening, first verse, chorus, and mid-song instrumental interlude."
+      ? "\nSection focus (Part 1 of 2): Build the extended instrumental intro, first verse, pre-chorus, chorus, and mid-song instrumental break."
       : options.partStage === "part2"
-      ? "\nSection focus (Part 2 of 2): Seamlessly continue from Part 1 into the bridge, solo, climactic final chorus, and long fade-out outro."
+      ? "\nSection focus (Part 2 of 2): Seamlessly continue from Part 1 into the bridge, extended musical solo, final verse, double chorus finale, and long fade-out outro."
+      : options.partStage === "part3"
+      ? "\nSection focus (Part 3 - Extended Outro & Solo): Continue seamlessly with an extended expressive musical solo, triumphant double chorus encore, and gradual long fade-out outro."
       : "";
 
   return `Create a full studio-quality music track titled "${options.title}".
@@ -216,7 +222,7 @@ async function generateWithLyria3Pro(options: {
   lyrics: string;
   targetDuration: TargetDuration;
   parentSong: Song | null;
-}): Promise<{ buffer: Buffer; mimeType: string }> {
+}): Promise<{ buffer: Buffer; mimeType: string; measuredDuration: number }> {
   const ai = new GoogleGenAI({ apiKey: options.geminiApiKey });
 
   if (options.targetDuration !== "extended_5m") {
@@ -228,10 +234,14 @@ async function generateWithLyria3Pro(options: {
       lyrics: options.lyrics,
       parentSong: options.parentSong,
     });
-    return callLyria3ProSingle(ai, prompt);
+    const single = await callLyria3ProSingle(ai, prompt);
+    return {
+      ...single,
+      measuredDuration: measureAudioBufferDurationSeconds(single.buffer),
+    };
   }
 
-  // Untuk durasi hingga 5-6 menit: render 2 tahap dan gabungkan
+  // Untuk durasi Full Extended (5-6 menit): render tahap 1, cek durasi, dan sambung otomatis bila < 300 detik
   const lines = options.lyrics.split("\n");
   const midpoint = Math.ceil(lines.length / 2);
   const part1Lyrics = lines.slice(0, midpoint).join("\n").trim() || options.lyrics;
@@ -250,30 +260,73 @@ async function generateWithLyria3Pro(options: {
     })
   );
 
-  try {
-    const part2 = await callLyria3ProSingle(
-      ai,
-      buildLyriaPrompt({
-        title: `${options.title} (Bagian 2)`,
-        soundDescription: options.soundDescription,
-        vocalGender: options.vocalGender,
-        instrumental: options.instrumental,
-        lyrics: part2Lyrics,
-        parentSong: options.parentSong,
-        partStage: "part2",
-      })
-    );
-    return {
-      buffer: Buffer.concat([part1.buffer, part2.buffer]),
-      mimeType: part1.mimeType,
-    };
-  } catch (stage2Err) {
-    console.warn(
-      "[Lyria 3 Pro] Tahap 2 gagal, menggunakan audio penuh Tahap 1:",
-      stage2Err instanceof Error ? stage2Err.message : stage2Err
-    );
-    return part1;
+  const buffers: Buffer[] = [part1.buffer];
+  let totalDuration = measureAudioBufferDurationSeconds(part1.buffer);
+
+  if (totalDuration < 300) {
+    try {
+      const part2 = await callLyria3ProSingle(
+        ai,
+        buildLyriaPrompt({
+          title: `${options.title} (Bagian 2)`,
+          soundDescription: options.soundDescription,
+          vocalGender: options.vocalGender,
+          instrumental: options.instrumental,
+          lyrics: part2Lyrics,
+          parentSong: options.parentSong,
+          partStage: "part2",
+        })
+      );
+      buffers.push(part2.buffer);
+      totalDuration = measureAudioBufferDurationSeconds(
+        concatMp3Buffers(buffers)
+      );
+    } catch (stage2Err) {
+      console.warn(
+        "[Lyria 3 Pro] Tahap 2 gagal, menggunakan audio Tahap 1:",
+        stage2Err instanceof Error ? stage2Err.message : stage2Err
+      );
+    }
   }
+
+  // Jika gabungan Tahap 1 + 2 masih di bawah 5 menit (< 285 detik), lakukan penyambungan Tahap 3
+  if (buffers.length === 2 && totalDuration > 0 && totalDuration < 285) {
+    try {
+      const encoreLyrics = options.instrumental
+        ? "[Extended Musical Solo]\n\n[Climax Theme]\n\n[Outro - Long Fade Out]"
+        : `[Extended Musical Solo]\n\n[Double Chorus Finale]\n${part2Lyrics
+            .split("\n")
+            .filter((l) => l.trim() && !/^\[.*\]$/.test(l.trim()))
+            .slice(-6)
+            .join("\n")}\n\n[Outro - Long Fade Out]`;
+
+      const part3 = await callLyria3ProSingle(
+        ai,
+        buildLyriaPrompt({
+          title: `${options.title} (Finale)`,
+          soundDescription: options.soundDescription,
+          vocalGender: options.vocalGender,
+          instrumental: options.instrumental,
+          lyrics: encoreLyrics,
+          parentSong: options.parentSong,
+          partStage: "part3",
+        })
+      );
+      buffers.push(part3.buffer);
+    } catch (stage3Err) {
+      console.warn(
+        "[Lyria 3 Pro] Tahap 3 opsional dilewati:",
+        stage3Err instanceof Error ? stage3Err.message : stage3Err
+      );
+    }
+  }
+
+  const stitched = concatMp3Buffers(buffers);
+  return {
+    buffer: stitched,
+    mimeType: part1.mimeType,
+    measuredDuration: measureAudioBufferDurationSeconds(stitched),
+  };
 }
 
 async function uploadSongAudioToStorage(
@@ -504,11 +557,13 @@ export async function POST(request: NextRequest) {
         await updateSongRecord(songId, {
           status: "completed",
           audioUrl: permanentUrl,
+          duration: lyriaResult.measuredDuration,
           modelId: "lyria-3-pro-preview",
         });
 
         newSong.status = "completed";
         newSong.audioUrl = permanentUrl;
+        newSong.duration = lyriaResult.measuredDuration;
         newSong.modelId = "lyria-3-pro-preview";
 
         return NextResponse.json({

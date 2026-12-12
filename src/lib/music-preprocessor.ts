@@ -7,6 +7,7 @@ import {
 import {
   ensureSongStructure,
   expandLyricsForDuration,
+  upgradeLyricsToExtended5m,
 } from "@/lib/lyrics-structure";
 
 interface GenreProfile {
@@ -342,7 +343,10 @@ export function preprocessMusicGeneration(params: {
       requireIntro: !params.parentSong,
     });
     if (!params.parentSong) {
-      structured = expandLyricsForDuration(structured, params.targetDuration);
+      structured =
+        params.targetDuration === "extended_5m"
+          ? upgradeLyricsToExtended5m(structured)
+          : expandLyricsForDuration(structured, params.targetDuration);
     }
     finalLyrics = injectVocalCueInLyrics(
       structured,
