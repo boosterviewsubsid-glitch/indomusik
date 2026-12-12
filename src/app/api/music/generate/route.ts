@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { GoogleGenAI, Modality } from "@google/genai";
 import { createFalClient } from "@fal-ai/client";
 import { resolveRequestUser } from "@/lib/auth-server";
+import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
 import {
@@ -27,6 +29,8 @@ import {
   type VocalGender,
 } from "@/types/music";
 
+export const maxDuration = 300;
+
 interface GenerateMusicBody {
   mode?: "simple" | "custom";
   quality?: MusicQuality;
@@ -47,7 +51,7 @@ interface GenerateMusicBody {
   parentSongTitle?: string;
 }
 
-function sanitizeFalCredentials(raw: string | undefined): string {
+function sanitizeKey(raw: string | undefined): string {
   return (raw || "")
     .trim()
     .replace(/^["']|["']$/g, "")
@@ -62,11 +66,7 @@ function clampSlider(value: unknown): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
-/**
- * Mengonversi metatags musikal kaya detail (misal "[Intro - Melodic Piano]")
- * menjadi tag struktur resmi MiniMax Music 3 ("[intro]", "[verse]", "[chorus]", dll.).
- */
-function normalizeLyricsForMusic3(rawLyrics: string): string {
+function normalizeLyricsForMiniMax(rawLyrics: string): string {
   const mappedLines = rawLyrics.split("\n").map((line) => {
     const trimmed = line.trim();
     if (!/^\[.*\]$/.test(trimmed)) return line;
@@ -113,11 +113,11 @@ const EXTENDED_INSTRUMENTAL_TAGS = [
   "[Extended Outro]",
 ].join("\n\n");
 
-function extractFalErrorMessage(err: unknown): string {
+function extractErrorMessage(err: unknown, prefixLabel: string): string {
   if (!err || typeof err !== "object") {
-    return String(err || "Kesalahan tidak diketahui dari fal.ai");
+    return `${prefixLabel}: ${String(err || "Kesalahan tidak diketahui")}`;
   }
-  const falErr = err as {
+  const apiErr = err as {
     status?: number;
     message?: string;
     body?: {
@@ -127,7 +127,7 @@ function extractFalErrorMessage(err: unknown): string {
     };
   };
 
-  const detail = falErr.body?.detail;
+  const detail = apiErr.body?.detail;
   let detailStr = "";
   if (typeof detail === "string") {
     detailStr = detail;
@@ -136,28 +136,193 @@ function extractFalErrorMessage(err: unknown): string {
       .map((item) => {
         if (typeof item === "string") return item;
         if (item && typeof item === "object" && "msg" in item) {
-          const loc = Array.isArray((item as { loc?: unknown[] }).loc)
-            ? (item as { loc: unknown[] }).loc.join(".")
-            : "";
-          return loc
-            ? `${loc}: ${String((item as { msg: unknown }).msg)}`
-            : String((item as { msg: unknown }).msg);
+          return String((item as { msg: unknown }).msg);
         }
         return JSON.stringify(item);
       })
       .join("; ");
-  } else if (detail && typeof detail === "object") {
-    detailStr = JSON.stringify(detail);
   }
 
   const rawMsg =
     detailStr ||
-    falErr.body?.message ||
-    falErr.body?.error ||
-    falErr.message ||
-    "Gagal menghubungi antrean fal.ai MiniMax Music.";
+    apiErr.body?.message ||
+    apiErr.body?.error ||
+    apiErr.message ||
+    "Gagal memproses permintaan.";
 
-  return falErr.status ? `fal.ai (${falErr.status}): ${rawMsg}` : rawMsg;
+  return apiErr.status
+    ? `${prefixLabel} (${apiErr.status}): ${rawMsg}`
+    : `${prefixLabel}: ${rawMsg}`;
+}
+
+function buildLyriaPrompt(options: {
+  title: string;
+  soundDescription: string;
+  vocalGender: VocalGender;
+  instrumental: boolean;
+  lyrics: string;
+  parentSong: Song | null;
+  partStage?: "part1" | "part2";
+}): string {
+  const vocalInstruction = options.instrumental
+    ? "Purely instrumental composition, NO vocals or singing."
+    : options.vocalGender === "male"
+    ? "Vocals: prominent male lead vocals, rich masculine voice."
+    : options.vocalGender === "female"
+    ? "Vocals: prominent female lead vocals, clear feminine voice."
+    : options.vocalGender === "duet"
+    ? "Vocals: melodic male and female vocal duet, harmonizing vocals."
+    : "Vocals: natural expressive vocals matching the Indonesian song style.";
+
+  const extendNote = options.parentSong
+    ? `\nContinuation context: Seamlessly continue the song "${options.parentSong.title}", keeping the exact same tempo, key, instrumentation, and vocal timbre.`
+    : "";
+
+  const stageNote =
+    options.partStage === "part1"
+      ? "\nSection focus (Part 1 of 2): Build the opening, first verse, chorus, and mid-song instrumental interlude."
+      : options.partStage === "part2"
+      ? "\nSection focus (Part 2 of 2): Seamlessly continue from Part 1 into the bridge, solo, climactic final chorus, and long fade-out outro."
+      : "";
+
+  return `Create a full studio-quality music track titled "${options.title}".
+Sound & Production: ${options.soundDescription}
+${vocalInstruction}${extendNote}${stageNote}
+
+${
+  options.instrumental
+    ? `Instrumental Structure:\n${options.lyrics || "[Intro] -> [Main Theme] -> [Solo] -> [Outro]"}`
+    : `Lyrics & Musical Structure:\n${options.lyrics}`
+}`;
+}
+
+async function callLyria3ProSingle(
+  ai: GoogleGenAI,
+  prompt: string
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  const response = await ai.models.generateContent({
+    model: "lyria-3-pro-preview",
+    contents: prompt,
+    config: {
+      responseModalities: [Modality.AUDIO, Modality.TEXT],
+    },
+  });
+
+  const parts = response.candidates?.[0]?.content?.parts || [];
+  for (const part of parts) {
+    if (
+      part.inlineData?.data &&
+      (!part.inlineData.mimeType || part.inlineData.mimeType.startsWith("audio/"))
+    ) {
+      return {
+        buffer: Buffer.from(part.inlineData.data, "base64"),
+        mimeType: part.inlineData.mimeType || "audio/mpeg",
+      };
+    }
+  }
+
+  throw new Error("Lyria 3 Pro tidak mengembalikan data audio pada respons.");
+}
+
+async function generateWithLyria3Pro(options: {
+  geminiApiKey: string;
+  title: string;
+  soundDescription: string;
+  vocalGender: VocalGender;
+  instrumental: boolean;
+  lyrics: string;
+  targetDuration: TargetDuration;
+  parentSong: Song | null;
+}): Promise<{ buffer: Buffer; mimeType: string }> {
+  const ai = new GoogleGenAI({ apiKey: options.geminiApiKey });
+
+  if (options.targetDuration !== "extended_5m") {
+    const prompt = buildLyriaPrompt({
+      title: options.title,
+      soundDescription: options.soundDescription,
+      vocalGender: options.vocalGender,
+      instrumental: options.instrumental,
+      lyrics: options.lyrics,
+      parentSong: options.parentSong,
+    });
+    return callLyria3ProSingle(ai, prompt);
+  }
+
+  // Untuk durasi hingga 5-6 menit: render 2 tahap dan gabungkan
+  const lines = options.lyrics.split("\n");
+  const midpoint = Math.ceil(lines.length / 2);
+  const part1Lyrics = lines.slice(0, midpoint).join("\n").trim() || options.lyrics;
+  const part2Lyrics = lines.slice(midpoint).join("\n").trim() || options.lyrics;
+
+  const part1 = await callLyria3ProSingle(
+    ai,
+    buildLyriaPrompt({
+      title: options.title,
+      soundDescription: options.soundDescription,
+      vocalGender: options.vocalGender,
+      instrumental: options.instrumental,
+      lyrics: part1Lyrics,
+      parentSong: options.parentSong,
+      partStage: "part1",
+    })
+  );
+
+  try {
+    const part2 = await callLyria3ProSingle(
+      ai,
+      buildLyriaPrompt({
+        title: `${options.title} (Bagian 2)`,
+        soundDescription: options.soundDescription,
+        vocalGender: options.vocalGender,
+        instrumental: options.instrumental,
+        lyrics: part2Lyrics,
+        parentSong: options.parentSong,
+        partStage: "part2",
+      })
+    );
+    return {
+      buffer: Buffer.concat([part1.buffer, part2.buffer]),
+      mimeType: part1.mimeType,
+    };
+  } catch (stage2Err) {
+    console.warn(
+      "[Lyria 3 Pro] Tahap 2 gagal, menggunakan audio penuh Tahap 1:",
+      stage2Err instanceof Error ? stage2Err.message : stage2Err
+    );
+    return part1;
+  }
+}
+
+async function uploadSongAudioToStorage(
+  userId: string,
+  songId: string,
+  audioBuffer: Buffer
+): Promise<string> {
+  const storage = getAdminStorage();
+  if (!storage) {
+    if (!getAdminDb()) {
+      // Fallback aman hanya untuk mode in-memory lokal tanpa Firebase
+      return `data:audio/mpeg;base64,${audioBuffer.toString("base64")}`;
+    }
+    throw new Error(
+      "Firebase Storage belum dikonfigurasi. Klik Get Started di Firebase Storage Console."
+    );
+  }
+
+  const bucket = storage.bucket();
+  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const filePath = `songs/${safeUserId}/${songId}.mp3`;
+  const file = bucket.file(filePath);
+
+  await file.save(audioBuffer, {
+    metadata: {
+      contentType: "audio/mpeg",
+      cacheControl: "public, max-age=31536000",
+    },
+  });
+
+  await file.makePublic();
+  return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -176,7 +341,6 @@ export async function POST(request: NextRequest) {
         ? body.targetDuration
         : "standard";
     const isExtended = targetDuration === "extended_5m";
-    // Full Extended (hingga 5 menit) dan Lanjutkan (Extend) otomatis memakai engine Pro Studio (minimax/music-3)
     const quality: MusicQuality =
       body.quality === "pro" || isExtended || Boolean(body.parentSongId)
         ? "pro"
@@ -230,7 +394,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Potong poin (10 untuk Standard, 25 untuk Pro Studio) secara transaksi atomik
+    // Potong poin secara transaksi atomik
     let remainingPoints: number;
     try {
       remainingPoints = await deductPointsAtomic(user.uid, costPoints);
@@ -251,14 +415,14 @@ export async function POST(request: NextRequest) {
     let finalStyle =
       body.style?.trim() ||
       parentSong?.style ||
-      "Modern Indonesian Pop, warm acoustic guitar, lush synth pads, expressive clear vocals, 105 BPM";
+      "Modern Indonesian Pop, warm fingerpicked acoustic guitar, lush analog synth pads, subtle bamboo suling flute, expressive clear vocals, polished studio mix, 105 BPM";
     let finalLyrics = instrumental
       ? isExtended
         ? EXTENDED_INSTRUMENTAL_TAGS
         : ""
       : body.lyrics?.trim() || "";
 
-    // Jika Simple Mode dipilih, otomatis generate lirik & stylePrompt terlebih dahulu
+    // Jika Simple Mode dipilih, otomatis generate lirik & Sound description terlebih dahulu
     if (mode === "simple") {
       const generated = await generateLyricsAndMetadata({
         prompt: body.prompt?.trim() || "",
@@ -277,7 +441,6 @@ export async function POST(request: NextRequest) {
       finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
     }
 
-    // Tandai hasil Extend di koleksi sebagai "[Part 2 / Extended] Judul Lagu"
     if (parentSong) {
       const baseTitle = (finalTitle || parentSong.title)
         .replace(/^\[Part \d+ \/ Extended\]\s*/i, "")
@@ -286,12 +449,10 @@ export async function POST(request: NextRequest) {
       finalTitle = `[Part 2 / Extended] ${baseTitle || parentSong.title}`;
     }
 
-    // Pastikan struktur lirik lengkap (Intro ... Outro, tag per bagian) & tag vokal
     if (!instrumental) {
       finalLyrics = ensureSongStructure(finalLyrics, {
         requireIntro: !parentSong,
       });
-      // Lirik singkat + durasi panjang: tambahkan pengulangan Chorus & Instrumental Solo
       if (!parentSong) {
         finalLyrics = expandLyricsForDuration(finalLyrics, targetDuration);
       }
@@ -343,60 +504,108 @@ export async function POST(request: NextRequest) {
 
     await createSongRecord(newSong);
 
-    let referenceUsed = false;
-    const falApiKey = sanitizeFalCredentials(
-      process.env.FAL_KEY || process.env.FAL_AI
-    );
-    const appUrl = (
-      process.env.NEXT_PUBLIC_APP_URL ||
-      request.nextUrl.origin ||
-      "http://localhost:3000"
-    ).replace(/\/$/, "");
-    const webhookUrl = `${appUrl}/api/music/webhook?songId=${encodeURIComponent(
-      songId
-    )}&userId=${encodeURIComponent(user.uid)}`;
+    const geminiApiKey = sanitizeKey(process.env.GEMINI_API_KEY);
+    const falApiKey = sanitizeKey(process.env.FAL_KEY || process.env.FAL_AI);
+    const soundPrompt = composeStylePrompt({
+      style: finalStyle,
+      vocalGender: instrumental ? "auto" : vocalGender,
+      excludeStyles,
+      weirdness,
+      styleInfluence,
+      maxLength: 350,
+    });
 
+    // 1. Engine Utama: Google Lyria 3 Pro (`lyria-3-pro-preview`) via @google/genai
+    let lyriaErrorMsg: string | null = null;
+    if (geminiApiKey) {
+      try {
+        const lyriaResult = await generateWithLyria3Pro({
+          geminiApiKey,
+          title: finalTitle,
+          soundDescription: soundPrompt,
+          vocalGender,
+          instrumental,
+          lyrics: finalLyrics,
+          targetDuration,
+          parentSong,
+        });
+
+        const permanentUrl = await uploadSongAudioToStorage(
+          user.uid,
+          songId,
+          lyriaResult.buffer
+        );
+
+        await updateSongRecord(songId, {
+          status: "completed",
+          audioUrl: permanentUrl,
+          modelId: "lyria-3-pro-preview",
+        });
+
+        newSong.status = "completed";
+        newSong.audioUrl = permanentUrl;
+        newSong.modelId = "lyria-3-pro-preview";
+
+        return NextResponse.json({
+          song: newSong,
+          points: remainingPoints,
+          simulated: false,
+          engine: "lyria-3-pro-preview",
+        });
+      } catch (lyriaErr) {
+        lyriaErrorMsg = extractErrorMessage(lyriaErr, "Lyria 3 Pro");
+        console.warn(
+          "[API /api/music/generate] Lyria 3 Pro gagal, mencoba fallback fal.ai jika tersedia:",
+          lyriaErrorMsg
+        );
+      }
+    }
+
+    // 2. Fallback Otomatis ke fal-ai/minimax-music/v2 jika Lyria 3 Pro terkendala kuota/akses
     if (falApiKey) {
+      const appUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ||
+        request.nextUrl.origin ||
+        "http://localhost:3000"
+      ).replace(/\/$/, "");
+      const webhookUrl = `${appUrl}/api/music/webhook?songId=${encodeURIComponent(
+        songId
+      )}&userId=${encodeURIComponent(user.uid)}`;
+
       try {
         const falClient = createFalClient({ credentials: falApiKey });
+        const falModelId = "fal-ai/minimax-music/v2";
         const falPrompt = composeStylePrompt({
           style: finalStyle,
           vocalGender: instrumental ? "auto" : vocalGender,
           excludeStyles,
           weirdness,
           styleInfluence,
+          maxLength: 300,
         });
 
-        const queueInput: Record<string, unknown> =
-          quality === "pro"
-            ? {
-                prompt: falPrompt,
-                ...(instrumental && !isExtended
-                  ? {}
-                  : {
-                      lyrics: normalizeLyricsForMusic3(
-                        instrumental
-                          ? finalLyrics || EXTENDED_INSTRUMENTAL_TAGS
-                          : finalLyrics || finalTitle
-                      ).slice(0, maxLyricsChars),
-                    }),
-              }
-            : {
-                prompt: falPrompt,
-                lyrics_prompt: instrumental
-                  ? "[Instrumental]"
-                  : (finalLyrics || finalTitle).slice(0, maxLyricsChars),
-              };
+        const queueInput: { prompt: string; lyrics_prompt: string } = {
+          prompt: falPrompt,
+          lyrics_prompt: instrumental
+            ? "[Instrumental]"
+            : normalizeLyricsForMiniMax(finalLyrics || finalTitle).slice(
+                0,
+                maxLyricsChars
+              ),
+        };
 
-        const submitToFal = (input: Record<string, unknown>) =>
-          falClient.queue.submit(qualityMeta.modelId, { input, webhookUrl });
-
-        // Teruskan audio referensi (dari unggahan pengguna atau lagu induk Extend) ke fal.ai
         const effectiveReferenceUrl =
           uploadedReferenceUrl ||
           (parentSong?.audioUrl && /^https:\/\//i.test(parentSong.audioUrl)
             ? parentSong.audioUrl
             : null);
+
+        const submitToFal = (
+          input: { prompt: string; lyrics_prompt: string } & Record<
+            string,
+            unknown
+          >
+        ) => falClient.queue.submit(falModelId, { input, webhookUrl });
 
         let queueResult;
         if (effectiveReferenceUrl) {
@@ -405,10 +614,8 @@ export async function POST(request: NextRequest) {
               ...queueInput,
               reference_audio_url: effectiveReferenceUrl,
             });
-            referenceUsed = true;
           } catch (refErr) {
             const refStatus = (refErr as { status?: number }).status;
-            // Model menolak parameter referensi -> ulangi tanpa audio referensi
             if (refStatus === 400 || refStatus === 422) {
               queueResult = await submitToFal(queueInput);
             } else {
@@ -419,50 +626,77 @@ export async function POST(request: NextRequest) {
           queueResult = await submitToFal(queueInput);
         }
 
+        await updateSongRecord(songId, {
+          modelId: falModelId,
+          ...(queueResult.request_id ? { externalId: queueResult.request_id } : {}),
+        });
+        newSong.modelId = falModelId;
         if (queueResult.request_id) {
-          await updateSongRecord(songId, { externalId: queueResult.request_id });
           newSong.externalId = queueResult.request_id;
         }
-      } catch (providerErr) {
-        const falErrorDetail = extractFalErrorMessage(providerErr);
-        console.error(
-          "[API /api/music/generate] fal.ai gagal:",
-          falErrorDetail,
-          providerErr
-        );
+
+        return NextResponse.json({
+          song: newSong,
+          points: remainingPoints,
+          simulated: false,
+          engine: falModelId,
+          fallbackFromLyria: Boolean(lyriaErrorMsg),
+        });
+      } catch (falErr) {
+        const falErrorDetail = extractErrorMessage(falErr, "fal.ai");
+        const combinedError = lyriaErrorMsg
+          ? `${lyriaErrorMsg} | Fallback ${falErrorDetail}`
+          : falErrorDetail;
+
         await updateSongRecord(songId, {
           status: "failed",
-          errorMessage: `${falErrorDetail} (${costPoints} poin dikembalikan)`,
+          errorMessage: `${combinedError} (${costPoints} poin dikembalikan)`,
         });
         const refundedPoints = await refundPointsAtomic(user.uid, costPoints);
         return NextResponse.json(
           {
-            error: `Gagal memproses musik — ${falErrorDetail}. Poin Anda (${costPoints} poin) telah dikembalikan.`,
-            detail: falErrorDetail,
+            error: `Gagal memproses musik — ${combinedError}. Poin Anda (${costPoints} poin) telah dikembalikan.`,
+            detail: combinedError,
             points: refundedPoints,
           },
           { status: 502 }
         );
       }
-    } else {
-      // Mode Simulasi Otomatis (8 detik) ketika FAL_KEY belum diisi
-      const demoUrl = buildDemoAudioUrl(finalStyle, songId);
-      setTimeout(() => {
-        updateSongRecord(songId, {
-          status: "completed",
-          audioUrl: demoUrl,
-          duration: 18,
-        }).catch((err) =>
-          console.error("[Simulation] Gagal memperbarui status lagu:", err)
-        );
-      }, 8000);
     }
+
+    // Jika Lyria gagal dan FAL_KEY tidak tersedia, kembalikan poin
+    if (lyriaErrorMsg) {
+      await updateSongRecord(songId, {
+        status: "failed",
+        errorMessage: `${lyriaErrorMsg} (${costPoints} poin dikembalikan)`,
+      });
+      const refundedPoints = await refundPointsAtomic(user.uid, costPoints);
+      return NextResponse.json(
+        {
+          error: `Gagal memproses musik — ${lyriaErrorMsg}. Poin Anda (${costPoints} poin) telah dikembalikan.`,
+          detail: lyriaErrorMsg,
+          points: refundedPoints,
+        },
+        { status: 502 }
+      );
+    }
+
+    // Mode Simulasi Otomatis (8 detik) ketika GEMINI_API_KEY & FAL_KEY belum diisi
+    const demoUrl = buildDemoAudioUrl(finalStyle, songId);
+    setTimeout(() => {
+      updateSongRecord(songId, {
+        status: "completed",
+        audioUrl: demoUrl,
+        duration: 18,
+      }).catch((err) =>
+        console.error("[Simulation] Gagal memperbarui status lagu:", err)
+      );
+    }, 8000);
 
     return NextResponse.json({
       song: newSong,
       points: remainingPoints,
-      simulated: !falApiKey,
-      referenceUsed,
+      simulated: true,
     });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED_TOKEN") {

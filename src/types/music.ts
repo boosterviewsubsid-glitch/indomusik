@@ -75,17 +75,17 @@ export const QUALITY_CONFIG: Record<
 > = {
   standard: {
     label: "Standard",
-    badge: "MiniMax v2",
-    description: "Cepat & seimbang untuk sketsa dan lagu harian",
+    badge: "Lyria 3 Pro",
+    description: "Google Lyria 3 Pro • Kualitas studio hingga ~3 menit",
     costPoints: 10,
-    modelId: "fal-ai/minimax-music/v2",
+    modelId: "lyria-3-pro-preview",
   },
   pro: {
     label: "Pro Studio",
-    badge: "Music 3",
-    description: "Vokal ekspresif & aransemen studio kelas atas",
+    badge: "Lyria 3 Pro Max",
+    description: "Render penuh & aransemen epik hingga 5-6 menit",
     costPoints: 25,
-    modelId: "minimax/music-3",
+    modelId: "lyria-3-pro-preview",
   },
 };
 

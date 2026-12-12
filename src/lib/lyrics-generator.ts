@@ -102,7 +102,7 @@ const FALLBACK_TEMPLATES: Array<{
   {
     keywords: ["hujan", "rindu", "sedih", "malam", "kenangan", "galau", "senja"],
     stylePrompt:
-      "Indonesian Acoustic Pop Ballad, melancholic and intimate, 72 BPM, warm grand piano, lush cinematic strings, soft fingerpicked guitar, emotional breathy male vocals, studio hall reverb",
+      "Indonesian acoustic pop ballad, melancholic and deeply nostalgic atmosphere, warm grand piano arpeggios, lush cinematic string quartet, delicate bamboo suling flute accents, fingerpicked nylon guitar, emotional male tenor vocals with subtle cengkok ornaments, slow 72 BPM",
     titlePrefix: "Jejak Rindu di",
     intro: "(Alunan piano lembut dan gesekan biola menyayat hati)",
     verse1:
@@ -120,7 +120,7 @@ const FALLBACK_TEMPLATES: Array<{
   {
     keywords: ["koplo", "dangdut", "goyang", "pesta", "joget", "malam minggu", "pantura"],
     stylePrompt:
-      "Modern Indonesian Dangdut Koplo, festive and high-energy, 136 BPM, punchy kendang ketipung, driving electric bass, bright brass stabs, electric guitar riffs, powerful cheerful vocals",
+      "Modern Indonesian Dangdut Koplo, festive high-energy street party groove, syncopated kendang ketipung percussion, punchy slapped electric bass, melodic bamboo suling flute riffs, bright brass stabs, expressive vocals with authentic cengkok ornaments, upbeat 136 BPM",
     titlePrefix: "Irama Goyang",
     intro: "(Tabuhan kendang pembuka dan hentakan bass yang membakar semangat)",
     verse1:
@@ -138,7 +138,7 @@ const FALLBACK_TEMPLATES: Array<{
   {
     keywords: ["lofi", "santai", "kopi", "belajar", "fokus", "chill", "tenang"],
     stylePrompt:
-      "Indonesian Lo-Fi Chillhop & Neo-Soul, cozy and nostalgic, 80 BPM, warm Rhodes electric piano, subtle vinyl crackle, mellow boom-bap drums, deep round bass, soft airy vocals",
+      "Indonesian Lo-Fi Chillhop and Neo-Soul, cozy late-night rain cafe atmosphere, warm Rhodes electric piano chords, subtle vinyl crackle, brushed boom-bap drums, deep round upright bass, gentle acoustic guitar plucks, soft breathy intimate vocals, relaxed 80 BPM",
     titlePrefix: "Secangkir Kopi &",
     intro: "(Suara rintik hujan halus dan akor Rhodes yang hangat)",
     verse1:
@@ -156,7 +156,7 @@ const FALLBACK_TEMPLATES: Array<{
   {
     keywords: ["rock", "semangat", "api", "juang", "mimpi", "bebas", "energi"],
     stylePrompt:
-      "Modern Indonesian Alternative Rock, anthemic and uplifting, 128 BPM, crunchy overdriven electric guitars, driving live acoustic drums, tight bassline, powerful gritty male vocals",
+      "Modern Indonesian Alternative Stadium Rock, anthemic uplifting and defiant mood, crunchy overdriven twin electric guitars, thunderous live acoustic drum kit, driving octave bassline, atmospheric synth layers, powerful soaring male tenor vocals, energetic 128 BPM",
     titlePrefix: "Menembus Batas",
     intro: "(Riff gitar elektrik distorsi dan gebukan drum yang bertenaga)",
     verse1:
@@ -181,7 +181,7 @@ function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult 
     ) || {
       stylePrompt:
         input.style?.trim() ||
-        "Modern Indonesian Pop R&B, warm and uplifting, 102 BPM, clean acoustic guitar, lush synth pads, crisp groove drums, expressive crystal-clear vocals, polished studio mix",
+        "Modern Indonesian Pop R&B, warm uplifting nocturnal groove, clean fingerpicked acoustic guitar, lush analog synth pads, subtle bamboo suling flute textures, crisp live drums, expressive male tenor vocals with smooth falsetto phrasing, polished studio mix, 102 BPM",
       titlePrefix: "Melodi Tentang",
       intro: "(Alunan gitar akustik dan synth pad yang hangat)",
       verse1: `Di bawah langit Nusantara yang luas membentang\nKuukir cerita tentang ${input.prompt.slice(0, 45) || "perjalanan kita"}\nSetiap nada membawa harapan yang baru\nMenyinari hari-hari yang terus melaju`,
@@ -203,7 +203,7 @@ function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult 
       input.style?.trim() ||
       input.extendFrom.style ||
       matched.stylePrompt
-    ).slice(0, 280);
+    ).slice(0, 350);
 
     if (input.instrumental) {
       return {
@@ -253,7 +253,7 @@ ${matched.outro}`;
 
   const finalStylePrompt = (input.style?.trim() || matched.stylePrompt).slice(
     0,
-    280
+    350
   );
 
   if (input.instrumental) {
@@ -368,25 +368,16 @@ Do NOT put parenthetical stage directions inside sung lines; instrumental/solo s
       : "";
 
     const systemInstruction = input.instrumental
-      ? `You are a Grammy-level music producer. Based on the user's idea, output a valid JSON object with exact keys:
+      ? `You are a Google Flow Music sound architect and Grammy-level producer. Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
-- "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, primary instruments, arrangement texture, and mood/atmosphere (strictly under 280 characters, optimal for MiniMax Music). Do NOT mention vocals because this is instrumental.
+- "stylePrompt": Rich "Sound" production description strictly in ENGLISH like Google Flow Music, between 200 and 350 characters long. Explicitly describe: specific sub-genre, signature instruments (e.g., bamboo suling flute, syncopated kendang, warm Rhodes piano, analog synth bass), rhythmic groove, mood/atmosphere, and BPM (e.g., "88 BPM"). Do NOT mention vocals because this is instrumental.
 - "lyrics": ${isExtended ? "instrumental structure tags only (see below)" : 'empty string ""'}.${instrumentalGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`
-      : `You are a Grammy-level Indonesian songwriter and music producer (an expert music prompt engineer). Based on the user's idea, output a valid JSON object with exact keys:
+      : `You are a Google Flow Music sound architect and Grammy-level Indonesian songwriter. Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
-- "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, key instruments, vocal character (gender, tone, delivery), and mood/atmosphere (e.g., "Indonesian Acoustic Pop Ballad, warm and nostalgic, 82 BPM, fingerpicked acoustic guitar, grand piano, lush strings, expressive silky male vocals, polished studio mix"), strictly under 280 characters.
-- "lyrics": Full Indonesian song lyrics with professional musical metatags on every section, such as:
-  [Intro - Melodic Piano]
-  [Verse 1 - Warm Vocals]
-  [Pre-Chorus - Rising Tension]
-  [Chorus - Powerful, Full Band]
-  [Instrumental Break]
-  [Verse 2 - Dynamic Groove]
-  [Bridge - Emotional Climax]
-  [Outro - Fade Out]
-  Place each metatag on its own line. ALWAYS begin with an [Intro ...] tag and ALWAYS finish with an [Outro ...] tag, following a professional full-song structure; every sung section needs a descriptive tag.${lengthGuide}${extendContext}
+- "stylePrompt": Rich "Sound" production description strictly in ENGLISH like Google Flow Music, between 200 and 350 characters long. Explicitly include: specific sub-genre, signature instruments (e.g., bamboo suling flute, syncopated kendang, acoustic nylon guitar, lush strings), detailed vocal character (e.g., emotional male tenor vocals with cengkok ornaments, intimate breathy female alto), mood/atmosphere, and BPM.
+- "lyrics": Full Indonesian song lyrics with clean musical section tags on their own lines: [Intro], [Verse 1], [Pre-Chorus], [Chorus], [Verse 2], [Bridge], [Chorus], [Outro] (or the extended 14-section structure if specified below). ALWAYS start with [Intro...] and finish with [Outro...].${lengthGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`;
 
@@ -411,7 +402,7 @@ Preferred style (optional): "${input.style || "any"}"`;
 
     return {
       title: parsed.title.trim(),
-      stylePrompt: parsed.stylePrompt.trim().slice(0, 280),
+      stylePrompt: parsed.stylePrompt.trim().slice(0, 350),
       lyrics: finalLyricsText,
       source: "gemini",
     };

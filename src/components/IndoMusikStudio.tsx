@@ -311,6 +311,8 @@ export function IndoMusikStudio() {
         song?: Song;
         points?: number;
         simulated?: boolean;
+        engine?: string;
+        fallbackFromLyria?: boolean;
         error?: string;
         detail?: string;
       };
@@ -335,12 +337,21 @@ export function IndoMusikStudio() {
         setExtendTarget(null);
       }
 
-      setBanner({
-        type: "info",
-        text: data.simulated
-          ? "Lagu sedang dibuat dalam Mode Simulasi Studio (±8 detik)..."
-          : "Permintaan lagu dikirim ke AI Studio! Menunggu hasil audio...",
-      });
+      if (data.song?.status === "completed") {
+        setBanner({
+          type: "success",
+          text: `Lagu "${data.song.title}" selesai dibuat dengan Google Lyria 3 Pro! Siap diputar atau diunduh.`,
+        });
+      } else {
+        setBanner({
+          type: "info",
+          text: data.simulated
+            ? "Lagu sedang dibuat dalam Mode Simulasi Studio (±8 detik)..."
+            : data.fallbackFromLyria
+            ? "Lyria 3 Pro dialihkan ke fal.ai MiniMax Music! Menunggu hasil audio..."
+            : "Permintaan lagu dikirim ke AI Studio! Menunggu hasil audio...",
+        });
+      }
       return data.song ?? null;
     } catch (err) {
       setBanner({

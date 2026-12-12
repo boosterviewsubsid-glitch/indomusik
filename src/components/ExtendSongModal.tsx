@@ -264,7 +264,7 @@ export function ExtendSongModal({
           {/* Style */}
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              Style of Music (dipertahankan dari lagu induk)
+              Sound / Gaya Musik (dipertahankan dari lagu induk)
             </label>
             <input
               type="text"

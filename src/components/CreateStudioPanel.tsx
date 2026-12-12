@@ -457,8 +457,8 @@ export function CreateStudioPanel({
           </div>
           {isExtended && (
             <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-              Full Extended otomatis memakai engine Pro Studio (Music 3) dengan
-              batas lirik {maxLyricsChars} karakter.
+              Full Extended memakai Google Lyria 3 Pro (2 tahap hingga 5–6 menit)
+              dengan batas lirik {maxLyricsChars} karakter.
             </p>
           )}
         </div>
@@ -695,16 +695,16 @@ export function CreateStudioPanel({
               </div>
             )}
 
-            {/* Style of Music + Tag Cepat */}
+            {/* Sound / Gaya Musik + Tag Cepat */}
             <div>
               <label className="mb-2 block text-xs font-medium text-zinc-300">
-                Style of Music
+                Sound / Gaya Musik
               </label>
               <input
                 type="text"
                 value={style}
                 onChange={(e) => setStyle(e.target.value)}
-                placeholder="Contoh: Indonesian Pop Ballad, 92 BPM, acoustic piano, warm vocals"
+                placeholder="Contoh: Indonesian acoustic pop ballad, warm piano, bamboo suling flute, emotional male tenor vocals, 82 BPM"
                 className="w-full rounded-xl border border-zinc-800 bg-[#09090b] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-pink-500/60 focus:outline-none focus:ring-2 focus:ring-pink-500/20"
               />
               <div className="mt-2 flex flex-wrap gap-1.5">

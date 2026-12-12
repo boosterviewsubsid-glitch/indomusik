@@ -168,7 +168,9 @@ export function composeStylePrompt(options: {
   excludeStyles?: string;
   weirdness?: number;
   styleInfluence?: number;
+  maxLength?: number;
 }): string {
+  const maxLen = options.maxLength ?? 350;
   const base = options.style.trim() || "Modern Indonesian Pop";
   const enrichedBase =
     base.length < 30
@@ -192,6 +194,6 @@ export function composeStylePrompt(options: {
 
   const prefix = vocalPrefix ? `${vocalPrefix}, ` : "";
   const suffix = extras.length ? `, ${extras.join(", ")}` : "";
-  const room = Math.max(40, 300 - prefix.length - suffix.length);
-  return `${prefix}${enrichedBase.slice(0, room)}${suffix}`.slice(0, 300);
+  const room = Math.max(40, maxLen - prefix.length - suffix.length);
+  return `${prefix}${enrichedBase.slice(0, room)}${suffix}`.slice(0, maxLen);
 }
