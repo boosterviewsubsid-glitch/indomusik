@@ -45,46 +45,46 @@ function buildExtendedFallbackLyrics(
   title: string
 ): string {
   const verse3 = `${tpl.verse2.split("\n").slice(0, 2).join("\n")}\n${tpl.verse1.split("\n").slice(2).join("\n")}`;
-  return `[Intro - Extended Instrumental Build-up]
-${tpl.intro}
+  return `[Intro - Extended Instrumental]
 
-[Verse 1 - Warm Vocals]
+[Verse 1]
 ${tpl.verse1}
 
-[Pre-Chorus - Rising Tension]
+[Pre-Chorus]
 ${tpl.preChorus}
 
-[Chorus - Powerful, Full Band]
+[Chorus]
 ${tpl.chorus}
 
-[Instrumental Interlude - Melodic Hook]
+[Instrumental Break & Solo]
 
-[Verse 2 - Dynamic Groove]
+[Verse 2]
 ${tpl.verse2}
 
-[Pre-Chorus - Rising Tension]
+[Pre-Chorus]
 ${tpl.preChorus}
 
-[Chorus - Powerful, Full Band]
+[Chorus]
 ${tpl.chorus}
 
-[Bridge - Emotional Shift]
+[Bridge]
 ${tpl.bridge}
 
-[Extended Guitar/Synth Solo]
+[Extended Musical Solo]
 
-[Verse 3 - Stripped Back, Intimate]
+[Verse 3]
 ${verse3}
 
-[Chorus - Climactic Full Band]
+[Chorus]
 ${tpl.chorus}
 
-[Chorus - Outro Repeat]
+[Double Chorus Finale]
+${tpl.chorus}
 ${tpl.chorus.split("\n").slice(0, 2).join("\n")}
 ${title}
 
 [Outro - Long Fade Out]
-${tpl.outro}`.slice(0, 3400);
+${tpl.outro}`.slice(0, 3300);
 }
 
 const FALLBACK_TEMPLATES: Array<{
@@ -343,25 +343,25 @@ Previous lyrics context:\n"""\n${input.extendFrom.lyrics.slice(0, 800)}\n"""\nGe
 
     const isExtended = input.targetDuration === "extended_5m";
     const lengthGuide = isExtended
-      ? `\nTARGET LENGTH: an epic full-length song of about 5 minutes. Write roughly 40-48 lyric lines (2,500-3,400 characters in total, NEVER above 3,400) using EXACTLY this section order, each tag on its own line:
-[Intro - Extended Instrumental Build-up]
+      ? `\nTARGET LENGTH: an epic full-length song of 4-5 minutes. Write FULL lyrics totaling 2,500 to 3,300 characters (minimum 45-55 lines in total, NEVER exceeding 3,300 characters) using EXACTLY this section progression, each tag on its own line:
+[Intro - Extended Instrumental]
 [Verse 1]
 [Pre-Chorus]
 [Chorus]
-[Instrumental Interlude]
+[Instrumental Break & Solo]
 [Verse 2]
 [Pre-Chorus]
 [Chorus]
-[Bridge - Emotional Shift]
-[Extended Guitar/Synth Solo]
+[Bridge]
+[Extended Musical Solo]
 [Verse 3]
-[Chorus - Climactic Full Band]
-[Chorus - Outro Repeat]
+[Chorus]
+[Double Chorus Finale]
 [Outro - Long Fade Out]
-You may append short musical descriptors after each tag name (e.g. "[Verse 1 - Warm Vocals]"). Instrumental sections contain no lyric text.`
+Do NOT put parenthetical stage directions inside sung lines; instrumental/solo sections should remain pure tag markers with empty space so the AI plays long musical solos.`
       : input.targetDuration === "short"
       ? "\nTARGET LENGTH: a concise song of about 1-2 minutes (roughly 14-20 lyric lines: one or two verses and a chorus)."
-      : "\nTARGET LENGTH: a standard song of about 3 minutes (roughly 26-32 lyric lines).";
+      : "\nTARGET LENGTH: a standard song of about 3 minutes (roughly 32-40 lyric lines, ~1,800-2,400 characters) including [Intro - Extended Instrumental], [Instrumental Break & Solo], [Bridge], and [Outro - Long Fade Out].";
 
     const instrumentalGuide = isExtended
       ? `\nTARGET LENGTH: a full instrumental composition of 4-5 minutes. Instead of an empty string, "lyrics" MUST contain ONLY this structural tag list (one tag per line, optional short descriptor after a dash, no lyric text): [Intro], [Main Theme A], [Development], [Main Theme A], [Bridge], [Solo Section], [Climax Theme], [Main Theme A], [Extended Outro].`

@@ -17,6 +17,7 @@ import {
 } from "@/components/CreateStudioPanel";
 import { SongCard } from "@/components/SongCard";
 import { LyricsModal } from "@/components/LyricsModal";
+import { ExtendSongModal } from "@/components/ExtendSongModal";
 import { BottomAudioPlayer } from "@/components/BottomAudioPlayer";
 import { INITIAL_FREE_POINTS, type Song, type UserProfile } from "@/types/music";
 
@@ -47,7 +48,6 @@ export function IndoMusikStudio() {
   const [activeFilter, setActiveFilter] = useState<FilterTab>("semua");
   const [lyricsSong, setLyricsSong] = useState<Song | null>(null);
   const [extendTarget, setExtendTarget] = useState<Song | null>(null);
-  const [studioKey, setStudioKey] = useState(0);
   const [banner, setBanner] = useState<{
     type: "info" | "error" | "success";
     text: string;
@@ -499,12 +499,11 @@ export function IndoMusikStudio() {
 
   const handleExtendSong = (song: Song) => {
     setExtendTarget(song);
-    setStudioKey((k) => k + 1);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setBanner({
-      type: "info",
-      text: `Siap melanjutkan lagu "${song.title}". Sesuaikan lirik atau klik "AI Lanjutkan Lirik" di panel kiri.`,
-    });
+  };
+
+  const handleSubmitExtend = async (payload: CreateSongPayload) => {
+    await handleGenerateSong(payload);
+    setExtendTarget(null);
   };
 
   // Salin Link Lagu (Share)
@@ -657,10 +656,9 @@ export function IndoMusikStudio() {
       >
         {/* Panel Kiri: Create Studio */}
         <CreateStudioPanel
-          key={studioKey}
           isGenerating={isGenerating}
           points={user.points}
-          extendTarget={extendTarget}
+          extendTarget={null}
           onCancelExtend={() => setExtendTarget(null)}
           onGenerateSong={handleGenerateSong}
         />
@@ -784,6 +782,18 @@ export function IndoMusikStudio() {
 
       {/* Modal Lihat Lirik */}
       <LyricsModal song={lyricsSong} onClose={() => setLyricsSong(null)} />
+
+      {/* Modal Lanjutkan Lagu (Extend) */}
+      {extendTarget && (
+        <ExtendSongModal
+          key={extendTarget.id}
+          parentSong={extendTarget}
+          points={user.points}
+          isGenerating={isGenerating}
+          onClose={() => setExtendTarget(null)}
+          onSubmitExtend={handleSubmitExtend}
+        />
+      )}
 
       {/* Bottom Persistent Audio Player */}
       <BottomAudioPlayer

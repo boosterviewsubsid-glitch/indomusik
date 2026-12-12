@@ -1,7 +1,9 @@
+import type { TargetDuration } from "@/types/music";
+
 /**
  * Memastikan lirik selalu memiliki struktur lengkap:
  * - Setiap bagian diawali metatag [Section - Deskripsi] pada baris sendiri.
- * - Selalu dimulai dengan [Intro ...] dan diakhiri [Outro ...].
+ * - Selalu dimulai dengan [Intro ...] (kecuali extend) dan diakhiri [Outro ...].
  * - Lirik polos tanpa tag otomatis dibagi per bait menjadi Verse/Chorus/Bridge.
  */
 
@@ -16,7 +18,11 @@ const AUTO_SECTION_SEQUENCE = [
 
 const TAG_LINE = /^\[[^\]]+\]$/;
 
-export function ensureSongStructure(raw: string): string {
+export function ensureSongStructure(
+  raw: string,
+  options: { requireIntro?: boolean } = {}
+): string {
+  const requireIntro = options.requireIntro !== false;
   const cleaned = raw.replace(/\r\n/g, "\n").trim();
   if (!cleaned) return "";
 
@@ -48,14 +54,82 @@ export function ensureSongStructure(raw: string): string {
   const firstTag = tagLines[0]?.toLowerCase() ?? "";
   const lastTag = tagLines[tagLines.length - 1]?.toLowerCase() ?? "";
 
-  if (!firstTag.includes("intro")) {
-    body = `[Intro - Melodic Build-up]\n\n${body}`;
+  if (requireIntro && !firstTag.includes("intro")) {
+    body = `[Intro - Extended Instrumental]\n\n${body}`;
   }
   if (!lastTag.includes("outro")) {
-    body = `${body}\n\n[Outro - Fade Out]`;
+    body = `${body}\n\n[Outro - Long Fade Out]`;
   }
 
   return body;
+}
+
+/**
+ * Jika pengguna mengetik lirik singkat (< 15 baris) namun memilih durasi panjang
+ * (Standar ~3 menit atau Full Extended ~5 menit), otomatis tambahkan pengulangan
+ * [Chorus] dan [Instrumental Solo] agar durasi audio tidak berhenti di 1 menit.
+ */
+export function expandLyricsForDuration(
+  lyrics: string,
+  targetDuration: TargetDuration
+): string {
+  if (targetDuration === "short") return lyrics;
+
+  const lines = lyrics.replace(/\r\n/g, "\n").split("\n");
+  const nonEmptyLines = lines.filter((l) => l.trim().length > 0);
+  if (nonEmptyLines.length >= 15) {
+    return lyrics;
+  }
+
+  // Ekstrak blok [Chorus] atau bait vokal terakhir untuk diulang
+  let chorusLines: string[] = [];
+  let inChorus = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (TAG_LINE.test(trimmed)) {
+      if (trimmed.toLowerCase().includes("chorus")) {
+        inChorus = true;
+        continue;
+      }
+      if (inChorus) break;
+    } else if (inChorus && trimmed) {
+      chorusLines.push(trimmed);
+    }
+  }
+
+  if (chorusLines.length === 0) {
+    const sungLines = nonEmptyLines.filter((l) => !TAG_LINE.test(l.trim()));
+    chorusLines = sungLines.slice(-4);
+  }
+
+  const chorusBlock = chorusLines.join("\n");
+  if (!chorusBlock) return lyrics;
+
+  // Pisahkan [Outro...] jika ada di bagian akhir agar pengulangan disisipkan sebelum Outro
+  const outroIdx = lines.findLastIndex((l) =>
+    TAG_LINE.test(l.trim()) && l.trim().toLowerCase().includes("outro")
+  );
+  const corePart = (outroIdx !== -1 ? lines.slice(0, outroIdx) : lines)
+    .join("\n")
+    .trim();
+  const outroPart =
+    outroIdx !== -1
+      ? lines.slice(outroIdx).join("\n").trim()
+      : "[Outro - Long Fade Out]";
+
+  const expansionBlocks = [
+    "[Instrumental Solo]",
+    `[Chorus]\n${chorusBlock}`,
+  ];
+
+  if (targetDuration === "extended_5m") {
+    expansionBlocks.push(
+      "[Extended Musical Solo]",
+      `[Double Chorus Finale]\n${chorusBlock}\n${chorusBlock}`
+    );
+  }
+
+  return `${corePart}\n\n${expansionBlocks.join("\n\n")}\n\n${outroPart}`.trim();
 }
 
 /**

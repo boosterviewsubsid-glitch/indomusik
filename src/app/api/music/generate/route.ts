@@ -7,11 +7,13 @@ import { pickCoverPalette } from "@/lib/demo-store";
 import {
   composeStylePrompt,
   ensureSongStructure,
+  expandLyricsForDuration,
 } from "@/lib/lyrics-structure";
 import {
   buildDemoAudioUrl,
   createSongRecord,
   deductPointsAtomic,
+  getSongById,
   refundPointsAtomic,
   updateSongRecord,
 } from "@/lib/songs-repository";
@@ -167,13 +169,33 @@ export async function POST(request: NextRequest) {
         ? body.targetDuration
         : "standard";
     const isExtended = targetDuration === "extended_5m";
-    // Full Extended (hingga 5 menit) otomatis memakai engine Pro Studio (minimax/music-3)
+    // Full Extended (hingga 5 menit) dan Lanjutkan (Extend) otomatis memakai engine Pro Studio (minimax/music-3)
     const quality: MusicQuality =
-      body.quality === "pro" || isExtended ? "pro" : "standard";
+      body.quality === "pro" || isExtended || Boolean(body.parentSongId)
+        ? "pro"
+        : "standard";
     const maxLyricsChars = DURATION_CONFIG[targetDuration].maxLyricsChars;
     const qualityMeta = QUALITY_CONFIG[quality];
     const costPoints = qualityMeta.costPoints;
     const instrumental = Boolean(body.instrumental);
+
+    // Fitur Lanjutkan (Extend): validasi lagu induk
+    let parentSong: Song | null = null;
+    if (body.parentSongId) {
+      parentSong = await getSongById(body.parentSongId);
+      if (!parentSong) {
+        return NextResponse.json(
+          { error: "Lagu induk tidak ditemukan untuk dilanjutkan." },
+          { status: 404 }
+        );
+      }
+      if (parentSong.status !== "completed" || !parentSong.audioUrl) {
+        return NextResponse.json(
+          { error: "Lagu induk belum selesai diproses, belum bisa dilanjutkan." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (mode === "simple" && !body.prompt?.trim()) {
       return NextResponse.json(
@@ -209,6 +231,7 @@ export async function POST(request: NextRequest) {
     let finalTitle = body.title?.trim() || "";
     let finalStyle =
       body.style?.trim() ||
+      parentSong?.style ||
       "Modern Indonesian Pop, warm acoustic guitar, lush synth pads, expressive clear vocals, 105 BPM";
     let finalLyrics = instrumental
       ? isExtended
@@ -235,9 +258,25 @@ export async function POST(request: NextRequest) {
       finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
     }
 
+    // Tandai hasil Extend di koleksi sebagai "[Part 2 / Extended] Judul Lagu"
+    if (parentSong) {
+      const baseTitle = (finalTitle || parentSong.title)
+        .replace(/^\[Part \d+ \/ Extended\]\s*/i, "")
+        .replace(/\s*\(Lanjutan\)\s*$/i, "")
+        .trim();
+      finalTitle = `[Part 2 / Extended] ${baseTitle || parentSong.title}`;
+    }
+
     // Pastikan struktur lirik lengkap (Intro ... Outro, tag per bagian)
     if (!instrumental) {
-      finalLyrics = ensureSongStructure(finalLyrics).slice(0, maxLyricsChars);
+      finalLyrics = ensureSongStructure(finalLyrics, {
+        requireIntro: !parentSong,
+      });
+      // Lirik singkat + durasi panjang: tambahkan pengulangan Chorus & Instrumental Solo
+      if (!parentSong) {
+        finalLyrics = expandLyricsForDuration(finalLyrics, targetDuration);
+      }
+      finalLyrics = finalLyrics.slice(0, maxLyricsChars);
     }
 
     const excludeStyles = (body.excludeStyles || "").trim().slice(0, 80);
@@ -272,14 +311,15 @@ export async function POST(request: NextRequest) {
       ...(body.versionGroupId ? { versionGroupId: body.versionGroupId } : {}),
       modelId: qualityMeta.modelId,
       costPoints,
-      ...(body.parentSongId ? { parentSongId: body.parentSongId } : {}),
-      ...(body.parentSongTitle ? { parentSongTitle: body.parentSongTitle } : {}),
+      ...(parentSong ? { parentSongId: parentSong.id } : {}),
+      ...(parentSong ? { parentSongTitle: parentSong.title } : {}),
       createdAt: now,
       updatedAt: now,
     };
 
     await createSongRecord(newSong);
 
+    let referenceUsed = false;
     const falApiKey = sanitizeFalCredentials(
       process.env.FAL_KEY || process.env.FAL_AI
     );
@@ -323,10 +363,35 @@ export async function POST(request: NextRequest) {
                   : (finalLyrics || finalTitle).slice(0, maxLyricsChars),
               };
 
-        const queueResult = await falClient.queue.submit(qualityMeta.modelId, {
-          input: queueInput,
-          webhookUrl,
-        });
+        const submitToFal = (input: Record<string, unknown>) =>
+          falClient.queue.submit(qualityMeta.modelId, { input, webhookUrl });
+
+        // Extend: teruskan audio lagu induk sebagai referensi bila URL publik (https)
+        const referenceAudioUrl =
+          parentSong?.audioUrl && /^https:\/\//i.test(parentSong.audioUrl)
+            ? parentSong.audioUrl
+            : null;
+
+        let queueResult;
+        if (referenceAudioUrl) {
+          try {
+            queueResult = await submitToFal({
+              ...queueInput,
+              reference_audio_url: referenceAudioUrl,
+            });
+            referenceUsed = true;
+          } catch (refErr) {
+            const refStatus = (refErr as { status?: number }).status;
+            // Model menolak parameter referensi -> ulangi tanpa audio referensi
+            if (refStatus === 400 || refStatus === 422) {
+              queueResult = await submitToFal(queueInput);
+            } else {
+              throw refErr;
+            }
+          }
+        } else {
+          queueResult = await submitToFal(queueInput);
+        }
 
         if (queueResult.request_id) {
           await updateSongRecord(songId, { externalId: queueResult.request_id });
@@ -371,6 +436,7 @@ export async function POST(request: NextRequest) {
       song: newSong,
       points: remainingPoints,
       simulated: !falApiKey,
+      referenceUsed,
     });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED_TOKEN") {
