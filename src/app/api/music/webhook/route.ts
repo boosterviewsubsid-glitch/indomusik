@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createFalClient } from "@fal-ai/client";
+import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
-  concatMp3Buffers,
-  measureAudioBufferDurationSeconds,
-} from "@/lib/audio-utils";
-import { getAdminStorage } from "@/lib/firebase-admin";
+  cleanupTemporaryPart1,
+  postprocessAudioSegments,
+  uploadFinalSongAudio,
+  uploadTemporaryPart1,
+} from "@/lib/music-postprocessor";
 import {
   getSongById,
   refundPointsAtomic,
@@ -72,26 +74,6 @@ async function downloadAudioBuffer(
   };
 }
 
-async function uploadBufferToFirebaseStorage(
-  filePath: string,
-  buffer: Buffer,
-  contentType = "audio/mpeg"
-): Promise<string | null> {
-  const storage = getAdminStorage();
-  if (!storage) return null;
-
-  const bucket = storage.bucket();
-  const file = bucket.file(filePath);
-  await file.save(buffer, {
-    metadata: {
-      contentType,
-      cacheControl: "public, max-age=31536000",
-    },
-  });
-  await file.makePublic();
-  return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
-}
-
 function extractSecondHalfLyrics(lyrics: string): string {
   const lines = lyrics.split("\n");
   const midpoint = Math.ceil(lines.length / 2);
@@ -124,7 +106,6 @@ export async function POST(request: NextRequest) {
 
     const targetUserId = searchParams.get("userId") || body.userId || song.userId;
     const extendStage = Number(searchParams.get("extendStage") || "1");
-    const safeUserId = targetUserId.replace(/[^a-zA-Z0-9_-]/g, "_");
     const rawStatus = (body.status || "").toUpperCase();
     const isOk = rawStatus === "OK" || rawStatus === "COMPLETED" || rawStatus === "";
     const isFailed =
@@ -208,8 +189,9 @@ export async function POST(request: NextRequest) {
     ) {
       try {
         const part1Url =
-          (await uploadBufferToFirebaseStorage(
-            `songs/${safeUserId}/${songId}_part1.mp3`,
+          (await uploadTemporaryPart1(
+            targetUserId,
+            songId,
             downloaded.buffer,
             downloaded.contentType
           )) || temporaryAudioUrl;
@@ -256,14 +238,19 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Jika ini hasil Tahap 2, gabungkan buffer Part 1 + Part 2 menjadi 1 file MP3 utuh
+    // Pasca-pemrosesan: gabungkan Part 1 + Part 2 dan ukur durasi total
     let finalBuffer = downloaded.buffer;
     let finalDuration = measuredDuration;
     if (extendStage >= 2 && song.part1AudioUrl) {
       try {
         const part1 = await downloadAudioBuffer(song.part1AudioUrl);
-        finalBuffer = concatMp3Buffers([part1.buffer, downloaded.buffer]);
-        finalDuration = measureAudioBufferDurationSeconds(finalBuffer);
+        const stitched = postprocessAudioSegments([
+          part1.buffer,
+          downloaded.buffer,
+        ]);
+        finalBuffer = stitched.buffer;
+        finalDuration = stitched.duration;
+        await cleanupTemporaryPart1(targetUserId, songId);
       } catch (stitchErr) {
         console.warn(
           "[Webhook] Gagal menggabungkan Part 1 + Part 2:",
@@ -272,20 +259,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    let permanentUrl = temporaryAudioUrl;
-    try {
-      const uploaded = await uploadBufferToFirebaseStorage(
-        `songs/${safeUserId}/${songId}.mp3`,
-        finalBuffer,
-        downloaded.contentType
-      );
-      if (uploaded) permanentUrl = uploaded;
-    } catch (storageErr) {
-      console.warn(
-        "[Webhook] Gagal mengunggah ke Firebase Storage, menggunakan URL fal.ai:",
-        storageErr instanceof Error ? storageErr.message : storageErr
-      );
-    }
+    const permanentUrl = await uploadFinalSongAudio({
+      userId: targetUserId,
+      songId,
+      buffer: finalBuffer,
+      contentType: downloaded.contentType,
+      fallbackUrl: temporaryAudioUrl,
+    });
 
     await updateSongRecord(songId, {
       status: "completed",

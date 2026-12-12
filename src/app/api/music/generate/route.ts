@@ -3,13 +3,13 @@ import { randomUUID } from "crypto";
 import { GoogleGenAI, Modality } from "@google/genai";
 import { createFalClient } from "@fal-ai/client";
 import { resolveRequestUser } from "@/lib/auth-server";
-import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
+import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
-  concatMp3Buffers,
-  measureAudioBufferDurationSeconds,
-} from "@/lib/audio-utils";
+  postprocessAudioSegments,
+  uploadFinalSongAudio,
+} from "@/lib/music-postprocessor";
 import { preprocessMusicGeneration } from "@/lib/music-preprocessor";
 import {
   buildDemoAudioUrl,
@@ -278,9 +278,7 @@ async function generateWithLyria3Pro(options: {
         })
       );
       buffers.push(part2.buffer);
-      totalDuration = measureAudioBufferDurationSeconds(
-        concatMp3Buffers(buffers)
-      );
+      totalDuration = postprocessAudioSegments(buffers).duration;
     } catch (stage2Err) {
       console.warn(
         "[Lyria 3 Pro] Tahap 2 gagal, menggunakan audio Tahap 1:",
@@ -321,44 +319,12 @@ async function generateWithLyria3Pro(options: {
     }
   }
 
-  const stitched = concatMp3Buffers(buffers);
+  const stitched = postprocessAudioSegments(buffers);
   return {
-    buffer: stitched,
+    buffer: stitched.buffer,
     mimeType: part1.mimeType,
-    measuredDuration: measureAudioBufferDurationSeconds(stitched),
+    measuredDuration: stitched.duration,
   };
-}
-
-async function uploadSongAudioToStorage(
-  userId: string,
-  songId: string,
-  audioBuffer: Buffer
-): Promise<string> {
-  const storage = getAdminStorage();
-  if (!storage) {
-    if (!getAdminDb()) {
-      // Fallback aman hanya untuk mode in-memory lokal tanpa Firebase
-      return `data:audio/mpeg;base64,${audioBuffer.toString("base64")}`;
-    }
-    throw new Error(
-      "Firebase Storage belum dikonfigurasi. Klik Get Started di Firebase Storage Console."
-    );
-  }
-
-  const bucket = storage.bucket();
-  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const filePath = `songs/${safeUserId}/${songId}.mp3`;
-  const file = bucket.file(filePath);
-
-  await file.save(audioBuffer, {
-    metadata: {
-      contentType: "audio/mpeg",
-      cacheControl: "public, max-age=31536000",
-    },
-  });
-
-  await file.makePublic();
-  return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -548,11 +514,12 @@ export async function POST(request: NextRequest) {
           parentSong,
         });
 
-        const permanentUrl = await uploadSongAudioToStorage(
-          user.uid,
+        const permanentUrl = await uploadFinalSongAudio({
+          userId: user.uid,
           songId,
-          lyriaResult.buffer
-        );
+          buffer: lyriaResult.buffer,
+          contentType: lyriaResult.mimeType,
+        });
 
         await updateSongRecord(songId, {
           status: "completed",

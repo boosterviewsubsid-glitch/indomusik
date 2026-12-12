@@ -417,6 +417,9 @@ export function CreateStudioPanel({
               onClick={() => {
                 setMode("custom");
                 setLocalError(null);
+                if (targetDuration === "extended_5m" && !instrumental && !lyrics.trim()) {
+                  setLyrics(upgradeLyricsToExtended5m(""));
+                }
               }}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 mode === "custom"
