@@ -25,8 +25,8 @@ interface GenerateMusicBody {
 function buildMiniMaxStylePrompt(rawStyle: string): string {
   const cleaned = rawStyle.trim();
   const enriched =
-    cleaned.length < 20
-      ? `${cleaned || "Modern Indonesian Pop"}, high quality studio production, rich instrumentation, clear vocals, rhythmic arrangement`
+    cleaned.length < 30
+      ? `${cleaned || "Modern Indonesian Pop"}, high quality studio music production, rich instruments, catchy rhythm, clear vocals`
       : cleaned;
   return enriched.slice(0, 300);
 }
@@ -169,7 +169,7 @@ export async function POST(request: NextRequest) {
 
     await createSongRecord(newSong);
 
-    const falApiKey = (process.env.FAL_AI || process.env.MUSIC_API_KEY)?.trim();
+    const falApiKey = (process.env.FAL_AI || "").trim();
     const appUrl = (
       process.env.NEXT_PUBLIC_APP_URL ||
       request.nextUrl.origin ||
@@ -182,7 +182,7 @@ export async function POST(request: NextRequest) {
     if (falApiKey) {
       // Konfigurasi @fal-ai/client dan kirim job ke fal-ai/minimax-music/v2
       try {
-        fal.config({ credentials: falApiKey });
+        fal.config({ credentials: (process.env.FAL_AI || "").trim() });
 
         const falPrompt = buildMiniMaxStylePrompt(finalStyle);
         const falLyricsPrompt = instrumental
