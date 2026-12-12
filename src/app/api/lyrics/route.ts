@@ -7,6 +7,7 @@ export async function POST(request: NextRequest) {
       prompt?: string;
       style?: string;
       instrumental?: boolean;
+      targetDuration?: "short" | "standard" | "extended_5m";
       extendFrom?: {
         title: string;
         style: string;
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
           : `Lagu bergaya ${body.style}`),
       style: body.style,
       instrumental: Boolean(body.instrumental),
+      targetDuration: body.targetDuration,
       extendFrom: body.extendFrom,
     });
 

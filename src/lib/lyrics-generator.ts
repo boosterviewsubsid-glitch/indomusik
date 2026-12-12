@@ -1,15 +1,89 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import type { LyricsGenerationResult } from "@/types/music";
+import type { LyricsGenerationResult, TargetDuration } from "@/types/music";
 
 interface GenerateLyricsInput {
   prompt: string;
   style?: string;
   instrumental?: boolean;
+  targetDuration?: TargetDuration;
   extendFrom?: {
     title: string;
     style: string;
     lyrics: string;
   };
+}
+
+const EXTENDED_INSTRUMENTAL_STRUCTURE = `[Intro - Extended Atmospheric Build-up]
+
+[Main Theme A - Memorable Melody]
+
+[Development - Evolving Arrangement]
+
+[Main Theme A - Fuller Instrumentation]
+
+[Bridge - Emotional Shift]
+
+[Solo Section - Expressive Lead Instrument]
+
+[Climax Theme - Full Band Peak]
+
+[Main Theme A - Final Restatement]
+
+[Extended Outro - Long Fade Out]`;
+
+function buildExtendedFallbackLyrics(
+  tpl: {
+    intro: string;
+    verse1: string;
+    preChorus: string;
+    chorus: string;
+    verse2: string;
+    bridge: string;
+    outro: string;
+  },
+  title: string
+): string {
+  const verse3 = `${tpl.verse2.split("\n").slice(0, 2).join("\n")}\n${tpl.verse1.split("\n").slice(2).join("\n")}`;
+  return `[Intro - Extended Instrumental Build-up]
+${tpl.intro}
+
+[Verse 1 - Warm Vocals]
+${tpl.verse1}
+
+[Pre-Chorus - Rising Tension]
+${tpl.preChorus}
+
+[Chorus - Powerful, Full Band]
+${tpl.chorus}
+
+[Instrumental Interlude - Melodic Hook]
+
+[Verse 2 - Dynamic Groove]
+${tpl.verse2}
+
+[Pre-Chorus - Rising Tension]
+${tpl.preChorus}
+
+[Chorus - Powerful, Full Band]
+${tpl.chorus}
+
+[Bridge - Emotional Shift]
+${tpl.bridge}
+
+[Extended Guitar/Synth Solo]
+
+[Verse 3 - Stripped Back, Intimate]
+${verse3}
+
+[Chorus - Climactic Full Band]
+${tpl.chorus}
+
+[Chorus - Outro Repeat]
+${tpl.chorus.split("\n").slice(0, 2).join("\n")}
+${title}
+
+[Outro - Long Fade Out]
+${tpl.outro}`.slice(0, 3400);
 }
 
 const FALLBACK_TEMPLATES: Array<{
@@ -185,7 +259,19 @@ ${matched.outro}`;
     return {
       title: `${title} (Instrumental)`,
       stylePrompt: finalStylePrompt,
-      lyrics: "",
+      lyrics:
+        input.targetDuration === "extended_5m"
+          ? EXTENDED_INSTRUMENTAL_STRUCTURE
+          : "",
+      source: "fallback",
+    };
+  }
+
+  if (input.targetDuration === "extended_5m") {
+    return {
+      title,
+      stylePrompt: finalStylePrompt,
+      lyrics: buildExtendedFallbackLyrics(matched, title),
       source: "fallback",
     };
   }
@@ -254,11 +340,37 @@ export async function generateLyricsAndMetadata(
 Previous lyrics context:\n"""\n${input.extendFrom.lyrics.slice(0, 800)}\n"""\nGenerate a seamless continuation starting with [Instrumental Break] or [Verse 2 - ...], progressing through [Bridge - ...] and [Chorus - ...], and ending with [Outro - Fade Out]. Keep the title as "${input.extendFrom.title.replace(/\s*\(Lanjutan.*\)$/i, "")} (Lanjutan)".`
       : "";
 
+    const isExtended = input.targetDuration === "extended_5m";
+    const lengthGuide = isExtended
+      ? `\nTARGET LENGTH: an epic full-length song of about 5 minutes. Write roughly 40-48 lyric lines (2,500-3,400 characters in total, NEVER above 3,400) using EXACTLY this section order, each tag on its own line:
+[Intro - Extended Instrumental Build-up]
+[Verse 1]
+[Pre-Chorus]
+[Chorus]
+[Instrumental Interlude]
+[Verse 2]
+[Pre-Chorus]
+[Chorus]
+[Bridge - Emotional Shift]
+[Extended Guitar/Synth Solo]
+[Verse 3]
+[Chorus - Climactic Full Band]
+[Chorus - Outro Repeat]
+[Outro - Long Fade Out]
+You may append short musical descriptors after each tag name (e.g. "[Verse 1 - Warm Vocals]"). Instrumental sections contain no lyric text.`
+      : input.targetDuration === "short"
+      ? "\nTARGET LENGTH: a concise song of about 1-2 minutes (roughly 14-20 lyric lines: one or two verses and a chorus)."
+      : "\nTARGET LENGTH: a standard song of about 3 minutes (roughly 26-32 lyric lines).";
+
+    const instrumentalGuide = isExtended
+      ? `\nTARGET LENGTH: a full instrumental composition of 4-5 minutes. Instead of an empty string, "lyrics" MUST contain ONLY this structural tag list (one tag per line, optional short descriptor after a dash, no lyric text): [Intro], [Main Theme A], [Development], [Main Theme A], [Bridge], [Solo Section], [Climax Theme], [Main Theme A], [Extended Outro].`
+      : "";
+
     const systemInstruction = input.instrumental
       ? `You are a Grammy-level music producer. Based on the user's idea, output a valid JSON object with exact keys:
 - "title": Creative Indonesian song title (max 5 words).
 - "stylePrompt": Rich production description strictly in ENGLISH covering: genre, sub-genre, BPM/tempo, primary instruments, arrangement texture, and mood/atmosphere (strictly under 280 characters, optimal for MiniMax Music). Do NOT mention vocals because this is instrumental.
-- "lyrics": empty string "".${extendContext}
+- "lyrics": ${isExtended ? "instrumental structure tags only (see below)" : 'empty string ""'}.${instrumentalGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`
       : `You are a Grammy-level Indonesian songwriter and music producer (like Suno/Udio prompt engineer). Based on the user's idea, output a valid JSON object with exact keys:
@@ -273,7 +385,7 @@ Preferred style (optional): "${input.style || "any"}"`
   [Verse 2 - Dynamic Groove]
   [Bridge - Emotional Climax]
   [Outro - Fade Out]
-  Place each metatag on its own line.${extendContext}
+  Place each metatag on its own line.${lengthGuide}${extendContext}
 User idea: "${promptText}"
 Preferred style (optional): "${input.style || "any"}"`;
 
@@ -289,10 +401,17 @@ Preferred style (optional): "${input.style || "any"}"`;
       return buildSmartFallback({ ...input, prompt: promptText });
     }
 
+    const maxLyrics = isExtended ? 3500 : 3000;
+    const finalLyricsText = input.instrumental
+      ? isExtended
+        ? (parsed.lyrics || EXTENDED_INSTRUMENTAL_STRUCTURE).trim().slice(0, maxLyrics)
+        : ""
+      : (parsed.lyrics || "").trim().slice(0, maxLyrics);
+
     return {
       title: parsed.title.trim(),
       stylePrompt: parsed.stylePrompt.trim().slice(0, 280),
-      lyrics: input.instrumental ? "" : (parsed.lyrics || "").trim(),
+      lyrics: finalLyricsText,
       source: "gemini",
     };
   } catch (error) {

@@ -1,5 +1,6 @@
 export type SongStatus = "processing" | "completed" | "failed";
 export type MusicQuality = "standard" | "pro";
+export type TargetDuration = "short" | "standard" | "extended_5m";
 
 export interface Song {
   id: string;
@@ -17,6 +18,7 @@ export interface Song {
   duration: number;
   favoritedBy: string[];
   quality?: MusicQuality;
+  targetDuration?: TargetDuration;
   modelId?: string;
   costPoints?: number;
   parentSongId?: string;
@@ -76,6 +78,27 @@ export const QUALITY_CONFIG: Record<
     description: "Vokal ekspresif & aransemen studio kelas atas",
     costPoints: 25,
     modelId: "minimax/music-3",
+  },
+};
+
+export const DURATION_CONFIG: Record<
+  TargetDuration,
+  { label: string; hint: string; maxLyricsChars: number }
+> = {
+  short: {
+    label: "Singkat",
+    hint: "~1-2 Menit",
+    maxLyricsChars: 3000,
+  },
+  standard: {
+    label: "Standar",
+    hint: "~3 Menit",
+    maxLyricsChars: 3000,
+  },
+  extended_5m: {
+    label: "Full Extended",
+    hint: "Hingga 5 Menit",
+    maxLyricsChars: 3500,
   },
 };
 

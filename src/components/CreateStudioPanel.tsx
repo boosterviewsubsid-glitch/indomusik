@@ -14,15 +14,18 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  DURATION_CONFIG,
   MUSIC_STYLE_TAGS,
   QUALITY_CONFIG,
   type MusicQuality,
   type Song,
+  type TargetDuration,
 } from "@/types/music";
 
 export interface CreateSongPayload {
   mode: "simple" | "custom";
   quality: MusicQuality;
+  targetDuration: TargetDuration;
   prompt: string;
   title: string;
   lyrics: string;
@@ -74,6 +77,8 @@ export function CreateStudioPanel({
     extendTarget?.quality || "standard"
   );
   const [prompt, setPrompt] = useState("");
+  const [targetDuration, setTargetDuration] =
+    useState<TargetDuration>("standard");
   const [title, setTitle] = useState(() => {
     if (!extendTarget) return "";
     const base = extendTarget.title.replace(/\s*\(Lanjutan.*\)$/i, "").trim();
@@ -89,8 +94,12 @@ export function CreateStudioPanel({
   const [isGeneratingLyrics, setIsGeneratingLyrics] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const selectedQuality = QUALITY_CONFIG[quality];
+  const isExtended = targetDuration === "extended_5m";
+  // Full Extended otomatis memakai engine Pro Studio (minimax/music-3)
+  const effectiveQuality: MusicQuality = isExtended ? "pro" : quality;
+  const selectedQuality = QUALITY_CONFIG[effectiveQuality];
   const costPoints = selectedQuality.costPoints;
+  const maxLyricsChars = DURATION_CONFIG[targetDuration].maxLyricsChars;
 
   const handleAutoLyrics = async () => {
     setLocalError(null);
@@ -111,6 +120,7 @@ export function CreateStudioPanel({
           prompt: seedPrompt,
           style: style.trim(),
           instrumental,
+          targetDuration,
           ...(extendTarget
             ? {
                 extendFrom: {
@@ -197,7 +207,8 @@ export function CreateStudioPanel({
 
     await onGenerateSong({
       mode,
-      quality,
+      quality: effectiveQuality,
+      targetDuration,
       prompt: prompt.trim(),
       title: title.trim(),
       lyrics: cleanedLyrics,
@@ -284,6 +295,46 @@ export function CreateStudioPanel({
           </div>
         )}
 
+        {/* Pemilih Target Durasi */}
+        <div className="mb-4">
+          <label className="mb-2 block text-xs font-medium text-zinc-300">
+            Target Durasi Lagu
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(DURATION_CONFIG) as TargetDuration[]).map((key) => {
+              const cfg = DURATION_CONFIG[key];
+              const isSelected = targetDuration === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTargetDuration(key)}
+                  className={`flex flex-col items-start rounded-xl border p-2 text-left transition ${
+                    isSelected
+                      ? key === "extended_5m"
+                        ? "border-amber-500/70 bg-gradient-to-br from-amber-500/15 to-pink-500/10"
+                        : "border-pink-500/70 bg-pink-500/10"
+                      : "border-zinc-800 bg-[#09090b] hover:border-zinc-700"
+                  }`}
+                >
+                  <span className="text-[11px] font-bold text-zinc-100">
+                    {cfg.label}
+                  </span>
+                  <span className="mt-0.5 text-[10px] font-medium text-zinc-400">
+                    ({cfg.hint})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {isExtended && (
+            <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+              Full Extended otomatis memakai engine Pro Studio (Music 3) dengan
+              batas lirik {maxLyricsChars} karakter.
+            </p>
+          )}
+        </div>
+
         {/* Pemilih Kualitas Model (Standard vs Pro Studio) */}
         <div className="mb-4">
           <label className="mb-2 block text-xs font-medium text-zinc-300">
@@ -292,13 +343,14 @@ export function CreateStudioPanel({
           <div className="grid grid-cols-2 gap-2">
             {(["standard", "pro"] as MusicQuality[]).map((key) => {
               const cfg = QUALITY_CONFIG[key];
-              const isSelected = quality === key;
+                  const isSelected = effectiveQuality === key;
               return (
                 <button
                   key={key}
                   type="button"
+                  disabled={isExtended && key === "standard"}
                   onClick={() => setQuality(key)}
-                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
+                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
                     isSelected
                       ? key === "pro"
                         ? "border-amber-500/70 bg-gradient-to-br from-amber-500/15 to-pink-500/10"
@@ -442,6 +494,7 @@ export function CreateStudioPanel({
                 </div>
                 <textarea
                   rows={6}
+                  maxLength={maxLyricsChars}
                   value={lyrics}
                   onChange={(e) => setLyrics(e.target.value)}
                   placeholder={`[Intro - Melodic Piano]\n\n[Verse 1 - Warm Vocals]\nTulis lirik Anda di sini...\n\n[Chorus - Powerful, Full Band]\nAtau klik "Buat Lirik Otomatis (AI)" di atas`}

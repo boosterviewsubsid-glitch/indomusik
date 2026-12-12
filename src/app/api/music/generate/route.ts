@@ -12,14 +12,17 @@ import {
   updateSongRecord,
 } from "@/lib/songs-repository";
 import {
+  DURATION_CONFIG,
   QUALITY_CONFIG,
   type MusicQuality,
   type Song,
+  type TargetDuration,
 } from "@/types/music";
 
 interface GenerateMusicBody {
   mode?: "simple" | "custom";
   quality?: MusicQuality;
+  targetDuration?: TargetDuration;
   prompt?: string;
   title?: string;
   lyrics?: string;
@@ -71,11 +74,29 @@ function normalizeLyricsForMusic3(rawLyrics: string): string {
     if (lower.includes("outro")) return "[outro]";
     if (lower.includes("interlude")) return "[interlude]";
     if (lower.includes("hook")) return "[hook]";
+    if (
+      lower.includes("theme") ||
+      lower.includes("development") ||
+      lower.includes("climax")
+    )
+      return "[instrumental]";
     return "[verse]";
   });
 
   return mappedLines.join("\n").slice(0, 3500);
 }
+
+const EXTENDED_INSTRUMENTAL_TAGS = [
+  "[Intro]",
+  "[Main Theme A]",
+  "[Development]",
+  "[Main Theme A]",
+  "[Bridge]",
+  "[Solo Section]",
+  "[Climax Theme]",
+  "[Main Theme A]",
+  "[Extended Outro]",
+].join("\n\n");
 
 function extractFalErrorMessage(err: unknown): string {
   if (!err || typeof err !== "object") {
@@ -134,7 +155,16 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as GenerateMusicBody;
     const mode = body.mode === "custom" ? "custom" : "simple";
-    const quality: MusicQuality = body.quality === "pro" ? "pro" : "standard";
+    const targetDuration: TargetDuration =
+      body.targetDuration === "short" ||
+      body.targetDuration === "extended_5m"
+        ? body.targetDuration
+        : "standard";
+    const isExtended = targetDuration === "extended_5m";
+    // Full Extended (hingga 5 menit) otomatis memakai engine Pro Studio (minimax/music-3)
+    const quality: MusicQuality =
+      body.quality === "pro" || isExtended ? "pro" : "standard";
+    const maxLyricsChars = DURATION_CONFIG[targetDuration].maxLyricsChars;
     const qualityMeta = QUALITY_CONFIG[quality];
     const costPoints = qualityMeta.costPoints;
     const instrumental = Boolean(body.instrumental);
@@ -174,7 +204,11 @@ export async function POST(request: NextRequest) {
     let finalStyle =
       body.style?.trim() ||
       "Modern Indonesian Pop, warm acoustic guitar, lush synth pads, expressive clear vocals, 105 BPM";
-    let finalLyrics = instrumental ? "" : body.lyrics?.trim() || "";
+    let finalLyrics = instrumental
+      ? isExtended
+        ? EXTENDED_INSTRUMENTAL_TAGS
+        : ""
+      : body.lyrics?.trim() || "";
 
     // Jika Simple Mode dipilih, otomatis generate lirik & stylePrompt terlebih dahulu
     if (mode === "simple") {
@@ -182,10 +216,15 @@ export async function POST(request: NextRequest) {
         prompt: body.prompt?.trim() || "",
         style: body.style?.trim(),
         instrumental,
+        targetDuration,
       });
       finalTitle = finalTitle || generated.title;
       finalStyle = body.style?.trim() || generated.stylePrompt;
-      finalLyrics = instrumental ? "" : generated.lyrics;
+      finalLyrics = instrumental
+        ? isExtended
+          ? generated.lyrics || EXTENDED_INSTRUMENTAL_TAGS
+          : ""
+        : generated.lyrics;
     } else if (!finalTitle) {
       finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
     }
@@ -210,6 +249,7 @@ export async function POST(request: NextRequest) {
       duration: 0,
       favoritedBy: [],
       quality,
+      targetDuration,
       modelId: qualityMeta.modelId,
       costPoints,
       ...(body.parentSongId ? { parentSongId: body.parentSongId } : {}),
@@ -241,19 +281,21 @@ export async function POST(request: NextRequest) {
           quality === "pro"
             ? {
                 prompt: falPrompt,
-                ...(instrumental
+                ...(instrumental && !isExtended
                   ? {}
                   : {
                       lyrics: normalizeLyricsForMusic3(
-                        finalLyrics || finalTitle
-                      ),
+                        instrumental
+                          ? finalLyrics || EXTENDED_INSTRUMENTAL_TAGS
+                          : finalLyrics || finalTitle
+                      ).slice(0, maxLyricsChars),
                     }),
               }
             : {
                 prompt: falPrompt,
                 lyrics_prompt: instrumental
                   ? "[Instrumental]"
-                  : (finalLyrics || finalTitle).slice(0, 3000),
+                  : (finalLyrics || finalTitle).slice(0, maxLyricsChars),
               };
 
         const queueResult = await falClient.queue.submit(qualityMeta.modelId, {
