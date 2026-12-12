@@ -52,7 +52,7 @@ export function BottomAudioPlayer({
   onShare,
 }: BottomAudioPlayerProps) {
   const safeDuration = useMemo(
-    () => (duration > 0 ? duration : song?.duration || 18),
+    () => (duration > 0 ? duration : song?.duration && song.duration > 0 ? song.duration : 0),
     [duration, song?.duration]
   );
 
@@ -145,23 +145,24 @@ export function BottomAudioPlayer({
           </div>
 
           <div className="flex w-full max-w-xl items-center gap-2.5">
-            <span className="w-9 text-right font-mono text-[11px] text-zinc-400">
+            <span className="w-11 text-right font-mono text-[11px] text-zinc-400">
               {formatDuration(currentTime)}
             </span>
 
             <input
               type="range"
               min={0}
-              max={safeDuration}
+              max={safeDuration > 0 ? safeDuration : 1}
               step={0.1}
-              value={Math.min(currentTime, safeDuration)}
+              disabled={safeDuration <= 0}
+              value={safeDuration > 0 ? Math.min(currentTime, safeDuration) : 0}
               onChange={(e) => onSeek(Number(e.target.value))}
               aria-label="Seek bar pemutaran lagu"
-              className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-zinc-800 accent-pink-500"
+              className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-zinc-800 accent-pink-500 disabled:cursor-default"
             />
 
-            <span className="w-9 font-mono text-[11px] text-zinc-400">
-              {formatDuration(safeDuration)}
+            <span className="w-11 font-mono text-[11px] text-zinc-400">
+              {safeDuration > 0 ? formatDuration(safeDuration) : "--:--"}
             </span>
           </div>
         </div>

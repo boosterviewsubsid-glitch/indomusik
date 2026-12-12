@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertCircle,
   Clock,
@@ -30,9 +31,12 @@ interface SongCardProps {
 }
 
 export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "--:--";
+  }
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
+  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
 export function SongCard({
@@ -47,9 +51,11 @@ export function SongCard({
   onDelete,
   onDownload,
 }: SongCardProps) {
+  const [detectedDuration, setDetectedDuration] = useState<number | null>(null);
   const isProcessing = song.status === "processing";
   const isFailed = song.status === "failed";
   const isReady = song.status === "completed" && Boolean(song.audioUrl);
+  const resolvedDuration = detectedDuration ?? (song.duration > 0 ? song.duration : 0);
 
   return (
     <div
@@ -59,6 +65,20 @@ export function SongCard({
           : "border-zinc-800/80 bg-[#18181b]/90 hover:border-zinc-700 hover:bg-[#18181b]"
       }`}
     >
+      {/* Pembaca metadata durasi asli file MP3/WAV */}
+      {isReady && song.audioUrl && (
+        <audio
+          preload="metadata"
+          src={song.audioUrl}
+          onLoadedMetadata={(e) => {
+            const realDur = e.currentTarget.duration;
+            if (Number.isFinite(realDur) && realDur > 0) {
+              setDetectedDuration(realDur);
+            }
+          }}
+          className="hidden"
+        />
+      )}
       {/* Thumbnail Cover Visual Otomatis */}
       <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl shadow-md">
         <div
@@ -156,7 +176,15 @@ export function SongCard({
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3 w-3" />
-            {formatDuration(song.duration || 18)}
+            {isProcessing ? (
+              <span className="text-amber-300/90">Durasi otomatis...</span>
+            ) : isReady && resolvedDuration > 0 ? (
+              <span className="font-mono text-zinc-300">
+                {formatDuration(resolvedDuration)}
+              </span>
+            ) : (
+              <span>--:--</span>
+            )}
           </span>
           <span>•</span>
           <span className="truncate">{song.userName || "Kreator"}</span>

@@ -14,16 +14,31 @@ interface FalWebhookPayload {
   status?: string;
   error?: string;
   payload?: {
-    audio?: { url?: string };
-    audio_file?: { url?: string };
+    audio?: { url?: string; duration?: number };
+    audio_file?: { url?: string; duration?: number };
     url?: string;
+    duration?: number;
     detail?: unknown;
   };
   output?: {
     audio_url?: string;
     url?: string;
+    duration?: number;
   };
   audio_url?: string;
+  duration?: number;
+}
+
+function extractAudioDuration(body: FalWebhookPayload): number {
+  const candidate =
+    body.payload?.audio?.duration ??
+    body.payload?.audio_file?.duration ??
+    body.payload?.duration ??
+    body.output?.duration ??
+    body.duration;
+  return typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0
+    ? Math.round(candidate)
+    : 0;
 }
 
 function extractAudioUrl(body: FalWebhookPayload): string | null {
@@ -151,10 +166,12 @@ export async function POST(request: NextRequest) {
       temporaryAudioUrl
     );
 
+    const webhookDuration = extractAudioDuration(body);
+
     await updateSongRecord(songId, {
       status: "completed",
       audioUrl: permanentUrl,
-      duration: song.duration || 120,
+      duration: webhookDuration || song.duration || 0,
     });
 
     return NextResponse.json({

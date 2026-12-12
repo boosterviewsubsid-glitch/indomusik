@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
       audioUrl: null,
       coverGradient: palette.gradient,
       coverAccent: palette.accent,
-      duration: quality === "pro" ? 30 : 18,
+      duration: 0,
       favoritedBy: [],
       quality,
       modelId: qualityMeta.modelId,

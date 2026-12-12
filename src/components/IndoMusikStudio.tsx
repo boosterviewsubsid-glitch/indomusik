@@ -500,6 +500,8 @@ export function IndoMusikStudio() {
       }
 
       setCurrentSongId(song.id);
+      setCurrentTime(0);
+      setDuration(0);
       audio.src = song.audioUrl;
       audio.volume = isMuted ? 0 : volume;
       audio.play().catch(() => {});
@@ -559,8 +561,21 @@ export function IndoMusikStudio() {
       {/* Hidden HTML5 Audio Element */}
       <audio
         ref={audioRef}
+        preload="metadata"
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onLoadedMetadata={(e) => {
+          const realDur = e.currentTarget.duration;
+          if (Number.isFinite(realDur) && realDur > 0) {
+            setDuration(realDur);
+            if (currentSongId) {
+              setSongs((prev) =>
+                prev.map((s) =>
+                  s.id === currentSongId ? { ...s, duration: realDur } : s
+                )
+              );
+            }
+          }
+        }}
         onEnded={handleNext}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
