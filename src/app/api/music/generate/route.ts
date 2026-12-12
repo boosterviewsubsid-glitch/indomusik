@@ -6,12 +6,7 @@ import { resolveRequestUser } from "@/lib/auth-server";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
 import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
-import {
-  applyVocalTagToLyrics,
-  composeStylePrompt,
-  ensureSongStructure,
-  expandLyricsForDuration,
-} from "@/lib/lyrics-structure";
+import { preprocessMusicGeneration } from "@/lib/music-preprocessor";
 import {
   buildDemoAudioUrl,
   createSongRecord,
@@ -72,7 +67,7 @@ function normalizeLyricsForMiniMax(rawLyrics: string): string {
     if (!/^\[.*\]$/.test(trimmed)) return line;
 
     const lower = trimmed.toLowerCase();
-    if (lower === "[male vocal]" || lower === "[female vocal]") {
+    if (lower === "[male vocal]" || lower === "[female vocal]" || lower === "[duet vocal]") {
       return trimmed;
     }
     if (lower.includes("intro")) return "[intro]";
@@ -100,18 +95,6 @@ function normalizeLyricsForMiniMax(rawLyrics: string): string {
 
   return mappedLines.join("\n").slice(0, 3500);
 }
-
-const EXTENDED_INSTRUMENTAL_TAGS = [
-  "[Intro]",
-  "[Main Theme A]",
-  "[Development]",
-  "[Main Theme A]",
-  "[Bridge]",
-  "[Solo Section]",
-  "[Climax Theme]",
-  "[Main Theme A]",
-  "[Extended Outro]",
-].join("\n\n");
 
 function extractErrorMessage(err: unknown, prefixLabel: string): string {
   if (!err || typeof err !== "object") {
@@ -411,60 +394,47 @@ export async function POST(request: NextRequest) {
       throw err;
     }
 
-    let finalTitle = body.title?.trim() || "";
-    let finalStyle =
-      body.style?.trim() ||
-      parentSong?.style ||
-      "Modern Indonesian Pop, warm fingerpicked acoustic guitar, lush analog synth pads, subtle bamboo suling flute, expressive clear vocals, polished studio mix, 105 BPM";
-    let finalLyrics = instrumental
-      ? isExtended
-        ? EXTENDED_INSTRUMENTAL_TAGS
-        : ""
-      : body.lyrics?.trim() || "";
+    const rawTitle = body.title?.trim() || "";
+    let rawStyle = body.style?.trim() || "";
+    let rawLyrics = instrumental ? "" : body.lyrics?.trim() || "";
+    let resolvedTitle = rawTitle;
 
     // Jika Simple Mode dipilih, otomatis generate lirik & Sound description terlebih dahulu
     if (mode === "simple") {
       const generated = await generateLyricsAndMetadata({
         prompt: body.prompt?.trim() || "",
-        style: body.style?.trim(),
+        style: rawStyle || undefined,
         instrumental,
         targetDuration,
       });
-      finalTitle = finalTitle || generated.title;
-      finalStyle = body.style?.trim() || generated.stylePrompt;
-      finalLyrics = instrumental
-        ? isExtended
-          ? generated.lyrics || EXTENDED_INSTRUMENTAL_TAGS
-          : ""
-        : generated.lyrics;
-    } else if (!finalTitle) {
-      finalTitle = instrumental ? "Karya Instrumental Baru" : "Lagu Kustom Baru";
-    }
-
-    if (parentSong) {
-      const baseTitle = (finalTitle || parentSong.title)
-        .replace(/^\[Part \d+ \/ Extended\]\s*/i, "")
-        .replace(/\s*\(Lanjutan\)\s*$/i, "")
-        .trim();
-      finalTitle = `[Part 2 / Extended] ${baseTitle || parentSong.title}`;
-    }
-
-    if (!instrumental) {
-      finalLyrics = ensureSongStructure(finalLyrics, {
-        requireIntro: !parentSong,
-      });
-      if (!parentSong) {
-        finalLyrics = expandLyricsForDuration(finalLyrics, targetDuration);
-      }
-      finalLyrics = applyVocalTagToLyrics(finalLyrics, vocalGender).slice(
-        0,
-        maxLyricsChars
-      );
+      resolvedTitle = resolvedTitle || generated.title;
+      rawStyle = rawStyle || generated.stylePrompt;
+      rawLyrics = instrumental ? "" : generated.lyrics;
     }
 
     const excludeStyles = (body.excludeStyles || "").trim().slice(0, 80);
     const weirdness = clampSlider(body.weirdness);
     const styleInfluence = clampSlider(body.styleInfluence);
+
+    // Modul pra-pemrosesan: perkaya Style, rapikan & validasi Lirik/Metatags,
+    // bersihkan lirik pada mode Instrumental, dan terjemahkan Karakter Vokal + Referensi Audio
+    const preprocessed = preprocessMusicGeneration({
+      title: resolvedTitle,
+      rawStyle,
+      rawLyrics,
+      instrumental,
+      vocalGender,
+      targetDuration,
+      excludeStyles,
+      weirdness,
+      styleInfluence,
+      uploadedReferenceUrl,
+      parentSong,
+    });
+
+    const finalTitle = preprocessed.finalTitle;
+    const finalStyle = preprocessed.displayStyle;
+    const finalLyrics = preprocessed.finalLyrics;
 
     const songId = `song-${randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
@@ -487,8 +457,10 @@ export async function POST(request: NextRequest) {
       favoritedBy: [],
       quality,
       targetDuration,
-      vocalGender,
-      ...(uploadedReferenceUrl ? { referenceAudioUrl: uploadedReferenceUrl } : {}),
+      vocalGender: preprocessed.vocalGender,
+      ...(preprocessed.effectiveReferenceUrl
+        ? { referenceAudioUrl: preprocessed.effectiveReferenceUrl }
+        : {}),
       excludeStyles,
       weirdness,
       styleInfluence,
@@ -506,14 +478,7 @@ export async function POST(request: NextRequest) {
 
     const geminiApiKey = sanitizeKey(process.env.GEMINI_API_KEY);
     const falApiKey = sanitizeKey(process.env.FAL_KEY || process.env.FAL_AI);
-    const soundPrompt = composeStylePrompt({
-      style: finalStyle,
-      vocalGender: instrumental ? "auto" : vocalGender,
-      excludeStyles,
-      weirdness,
-      styleInfluence,
-      maxLength: 350,
-    });
+    const soundPrompt = preprocessed.lyriaSoundPrompt;
 
     // 1. Engine Utama: Google Lyria 3 Pro (`lyria-3-pro-preview`) via @google/genai
     let lyriaErrorMsg: string | null = null;
@@ -575,14 +540,7 @@ export async function POST(request: NextRequest) {
       try {
         const falClient = createFalClient({ credentials: falApiKey });
         const falModelId = "fal-ai/minimax-music/v2";
-        const falPrompt = composeStylePrompt({
-          style: finalStyle,
-          vocalGender: instrumental ? "auto" : vocalGender,
-          excludeStyles,
-          weirdness,
-          styleInfluence,
-          maxLength: 300,
-        });
+        const falPrompt = preprocessed.minimaxSoundPrompt;
 
         const queueInput: { prompt: string; lyrics_prompt: string } = {
           prompt: falPrompt,
@@ -594,11 +552,7 @@ export async function POST(request: NextRequest) {
               ),
         };
 
-        const effectiveReferenceUrl =
-          uploadedReferenceUrl ||
-          (parentSong?.audioUrl && /^https:\/\//i.test(parentSong.audioUrl)
-            ? parentSong.audioUrl
-            : null);
+        const effectiveReferenceUrl = preprocessed.effectiveReferenceUrl;
 
         const submitToFal = (
           input: { prompt: string; lyrics_prompt: string } & Record<

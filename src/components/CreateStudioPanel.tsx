@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { storage } from "@/lib/firebase-client";
+import { ensureSongStructure } from "@/lib/lyrics-structure";
 import {
   DURATION_CONFIG,
   MUSIC_STYLE_TAGS,
@@ -286,6 +287,22 @@ export function CreateStudioPanel({
     }
   };
 
+  const handleToggleInstrumental = () => {
+    setInstrumental((prev) => {
+      const next = !prev;
+      if (next) {
+        setLyrics("");
+        setVocalGender("auto");
+      }
+      return next;
+    });
+  };
+
+  const handleNormalizeLyricsStructure = () => {
+    if (!lyrics.trim()) return;
+    setLyrics(ensureSongStructure(lyrics));
+  };
+
   const handleStyleTagClick = (tag: string) => {
     const current = style
       .split(",")
@@ -532,7 +549,7 @@ export function CreateStudioPanel({
               type="button"
               role="switch"
               aria-checked={instrumental}
-              onClick={() => setInstrumental((v) => !v)}
+              onClick={handleToggleInstrumental}
               className={`relative h-6 w-11 rounded-full transition-colors ${
                 instrumental
                   ? "bg-gradient-to-r from-purple-500 to-pink-500"
@@ -664,25 +681,37 @@ export function CreateStudioPanel({
             {/* Kolom Lirik (Disembunyikan jika Instrumental aktif) */}
             {!instrumental && (
               <div>
-                <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-medium text-zinc-300">
                     Lirik &amp; Metatags Struktur
                   </label>
-                  <button
-                    type="button"
-                    disabled={isGeneratingLyrics}
-                    onClick={handleAutoLyrics}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 py-1 text-[11px] font-semibold text-purple-300 transition hover:bg-purple-500/25 disabled:opacity-50"
-                  >
-                    {isGeneratingLyrics ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Wand2 className="h-3 w-3" />
+                  <div className="flex items-center gap-1.5">
+                    {lyrics.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleNormalizeLyricsStructure}
+                        title="Rapikan & validasi tag [Intro], [Verse], [Pre-Chorus], [Chorus], [Instrumental Break], [Bridge], [Outro]"
+                        className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-white"
+                      >
+                        Rapikan Struktur
+                      </button>
                     )}
-                    {extendTarget
-                      ? "AI Lanjutkan Lirik"
-                      : "Buat Lirik Otomatis (AI)"}
-                  </button>
+                    <button
+                      type="button"
+                      disabled={isGeneratingLyrics}
+                      onClick={handleAutoLyrics}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 py-1 text-[11px] font-semibold text-purple-300 transition hover:bg-purple-500/25 disabled:opacity-50"
+                    >
+                      {isGeneratingLyrics ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-3 w-3" />
+                      )}
+                      {extendTarget
+                        ? "AI Lanjutkan Lirik"
+                        : "Buat Lirik Otomatis (AI)"}
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   rows={6}
