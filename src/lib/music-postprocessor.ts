@@ -1,8 +1,17 @@
+import { execFile } from "child_process";
+import { existsSync } from "fs";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
+import os from "os";
+import path from "path";
+import { promisify } from "util";
+import ffmpegStatic from "ffmpeg-static";
 import {
   concatMp3Buffers,
   measureAudioBufferDurationSeconds,
 } from "@/lib/audio-utils";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase-admin";
+
+const execFileAsync = promisify(execFile);
 
 export interface PostprocessedAudio {
   buffer: Buffer;
@@ -25,6 +34,106 @@ export function postprocessAudioSegments(
   const stitched = concatMp3Buffers(validBuffers);
   const duration = measureAudioBufferDurationSeconds(stitched);
   return { buffer: stitched, duration };
+}
+
+function resolveFfmpegBinary(): string | null {
+  if (typeof ffmpegStatic === "string" && existsSync(ffmpegStatic)) {
+    return ffmpegStatic;
+  }
+  return null;
+}
+
+/**
+ * Menggabungkan dua atau lebih segmen MP3 secara mulus dengan audio crossfade (ffmpeg acrossfade)
+ * menjadi satu file MP3 utuh. Jika binary ffmpeg tidak tersedia, otomatis fallback ke concatMp3Buffers.
+ */
+export async function crossfadeAudioSegments(
+  buffers: Buffer[],
+  crossfadeSeconds = 2.5
+): Promise<PostprocessedAudio> {
+  const validBuffers = buffers.filter((b) => b && b.length > 0);
+  if (validBuffers.length === 0) {
+    throw new Error("Buffer audio hasil generasi AI kosong.");
+  }
+  if (validBuffers.length === 1) {
+    return {
+      buffer: validBuffers[0],
+      duration: measureAudioBufferDurationSeconds(validBuffers[0]),
+    };
+  }
+
+  const ffmpegBin = resolveFfmpegBinary();
+  if (!ffmpegBin) {
+    return postprocessAudioSegments(validBuffers);
+  }
+
+  const minSegDuration = Math.min(
+    ...validBuffers.map((b) => measureAudioBufferDurationSeconds(b) || 10)
+  );
+  const safeFade = Number(
+    Math.min(crossfadeSeconds, Math.max(0.4, minSegDuration / 4)).toFixed(2)
+  );
+
+  let tempDir: string | null = null;
+  try {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "indo-musik-xfade-"));
+    const inputArgs: string[] = [];
+
+    for (let i = 0; i < validBuffers.length; i++) {
+      const partPath = path.join(tempDir, `part_${i}.mp3`);
+      await writeFile(partPath, validBuffers[i]);
+      inputArgs.push("-i", partPath);
+    }
+
+    const filterParts: string[] = [];
+    let currentLabel = "[0:a]";
+    for (let i = 1; i < validBuffers.length; i++) {
+      const outLabel = i === validBuffers.length - 1 ? "[outa]" : `[a${i}]`;
+      filterParts.push(
+        `${currentLabel}[${i}:a]acrossfade=d=${safeFade}:c1=tri:c2=tri${outLabel}`
+      );
+      currentLabel = outLabel;
+    }
+
+    const outputPath = path.join(tempDir, "stitched_output.mp3");
+    await execFileAsync(
+      ffmpegBin,
+      [
+        "-y",
+        ...inputArgs,
+        "-filter_complex",
+        filterParts.join(";"),
+        "-map",
+        "[outa]",
+        "-codec:a",
+        "libmp3lame",
+        "-b:a",
+        "192k",
+        outputPath,
+      ],
+      { timeout: 60000 }
+    );
+
+    const stitchedBuffer = await readFile(outputPath);
+    if (stitchedBuffer.length === 0) {
+      throw new Error("Output ffmpeg crossfade kosong.");
+    }
+
+    return {
+      buffer: stitchedBuffer,
+      duration: measureAudioBufferDurationSeconds(stitchedBuffer),
+    };
+  } catch (err) {
+    console.warn(
+      "[Postprocessor] Crossfade ffmpeg gagal, fallback ke concat MP3:",
+      err instanceof Error ? err.message : err
+    );
+    return postprocessAudioSegments(validBuffers);
+  } finally {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
 }
 
 /**
@@ -84,19 +193,27 @@ export async function uploadTemporaryPart1(
   const storage = getAdminStorage();
   if (!storage) return null;
 
-  const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const filePath = `songs/${safeUserId}/${songId}_part1.mp3`;
-  const bucket = storage.bucket();
-  const file = bucket.file(filePath);
+  try {
+    const safeUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const filePath = `songs/${safeUserId}/${songId}_part1.mp3`;
+    const bucket = storage.bucket();
+    const file = bucket.file(filePath);
 
-  await file.save(buffer, {
-    metadata: {
-      contentType,
-      cacheControl: "public, max-age=86400",
-    },
-  });
-  await file.makePublic();
-  return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+    await file.save(buffer, {
+      metadata: {
+        contentType,
+        cacheControl: "public, max-age=86400",
+      },
+    });
+    await file.makePublic();
+    return `https://storage.googleapis.com/${bucket.name}/${filePath}`;
+  } catch (err) {
+    console.warn(
+      "[Postprocessor] Gagal mengunggah part1 sementara ke Storage, memakai URL CDN provider:",
+      err instanceof Error ? err.message : err
+    );
+    return null;
+  }
 }
 
 export async function cleanupTemporaryPart1(

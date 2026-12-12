@@ -165,7 +165,11 @@ export function SongCard({
           {isProcessing && (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-medium text-amber-300">
               <Loader2 className="h-2.5 w-2.5 animate-spin" />
-              Sedang meracik melodi &amp; vokal AI...
+              {song.targetDuration === "extended_5m"
+                ? song.extendedStage === 2
+                  ? "Menyambung & crossfade otomatis (5–6 menit)..."
+                  : "Meracik bagian 1/2 (Full Extended 5–6 menit)..."
+                : "Sedang meracik melodi & vokal AI..."}
             </span>
           )}
           {isFailed && (

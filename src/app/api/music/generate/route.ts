@@ -7,6 +7,7 @@ import { generateLyricsAndMetadata } from "@/lib/lyrics-generator";
 import { pickCoverPalette } from "@/lib/demo-store";
 import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
+  crossfadeAudioSegments,
   postprocessAudioSegments,
   uploadFinalSongAudio,
 } from "@/lib/music-postprocessor";
@@ -333,7 +334,7 @@ async function generateWithLyria3Pro(options: {
     }
   }
 
-  const stitched = postprocessAudioSegments(buffers);
+  const stitched = await crossfadeAudioSegments(buffers, 2.5);
   return {
     buffer: stitched.buffer,
     mimeType: part1.mimeType,
@@ -503,6 +504,7 @@ export async function POST(request: NextRequest) {
       costPoints,
       ...(parentSong ? { parentSongId: parentSong.id } : {}),
       ...(parentSong ? { parentSongTitle: parentSong.title } : {}),
+      ...(isExtended ? { extendedStage: 1 } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -573,21 +575,27 @@ export async function POST(request: NextRequest) {
       ).replace(/\/$/, "");
       const webhookUrl = `${appUrl}/api/music/webhook?songId=${encodeURIComponent(
         songId
-      )}&userId=${encodeURIComponent(user.uid)}`;
+      )}&userId=${encodeURIComponent(user.uid)}&extendStage=1`;
 
       try {
         const falClient = createFalClient({ credentials: falApiKey });
         const falModelId = "fal-ai/minimax-music/v2";
         const falPrompt = preprocessed.minimaxSoundPrompt;
 
+        // Untuk Full Extended (5-6 menit), kirim bagian pertama lirik pada Tahap 1
+        // lalu webhook otomatis melanjutkan Tahap 2 di latar belakang & menggabungkannya dengan crossfade
+        let stage1Lyrics = finalLyrics || finalTitle;
+        if (isExtended && !instrumental) {
+          const allLines = stage1Lyrics.split("\n");
+          const mid = Math.ceil(allLines.length / 2);
+          stage1Lyrics = allLines.slice(0, mid).join("\n").trim() || stage1Lyrics;
+        }
+
         const queueInput: { prompt: string; lyrics_prompt: string } = {
           prompt: falPrompt,
           lyrics_prompt: instrumental
             ? "[Instrumental]"
-            : normalizeLyricsForMiniMax(finalLyrics || finalTitle).slice(
-                0,
-                maxLyricsChars
-              ),
+            : normalizeLyricsForMiniMax(stage1Lyrics).slice(0, maxLyricsChars),
         };
 
         const effectiveReferenceUrl = preprocessed.effectiveReferenceUrl;

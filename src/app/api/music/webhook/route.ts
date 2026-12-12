@@ -3,7 +3,7 @@ import { createFalClient } from "@fal-ai/client";
 import { measureAudioBufferDurationSeconds } from "@/lib/audio-utils";
 import {
   cleanupTemporaryPart1,
-  postprocessAudioSegments,
+  crossfadeAudioSegments,
   uploadFinalSongAudio,
   uploadTemporaryPart1,
 } from "@/lib/music-postprocessor";
@@ -216,13 +216,30 @@ export async function POST(request: NextRequest) {
           ? "[Instrumental]"
           : extractSecondHalfLyrics(song.lyrics);
 
-        await falClient.queue.submit("fal-ai/minimax-music/v2", {
-          input: {
-            prompt: song.style.slice(0, 300),
-            lyrics_prompt: part2Lyrics.slice(0, 3500),
-          },
-          webhookUrl: nextWebhookUrl,
-        });
+        const stage2Input = {
+          prompt: song.style.slice(0, 300),
+          lyrics_prompt: part2Lyrics.slice(0, 3500),
+        };
+
+        try {
+          await falClient.queue.submit("fal-ai/minimax-music/v2", {
+            input: {
+              ...stage2Input,
+              reference_audio_url: part1Url,
+            } as typeof stage2Input & Record<string, unknown>,
+            webhookUrl: nextWebhookUrl,
+          });
+        } catch (refErr) {
+          const refStatus = (refErr as { status?: number }).status;
+          if (refStatus === 400 || refStatus === 422) {
+            await falClient.queue.submit("fal-ai/minimax-music/v2", {
+              input: stage2Input,
+              webhookUrl: nextWebhookUrl,
+            });
+          } else {
+            throw refErr;
+          }
+        }
 
         return NextResponse.json({
           received: true,
@@ -238,16 +255,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Pasca-pemrosesan: gabungkan Part 1 + Part 2 dan ukur durasi total
+    // Pasca-pemrosesan: gabungkan Part 1 + Part 2 secara mulus dengan crossfade menjadi 1 file utuh
     let finalBuffer = downloaded.buffer;
     let finalDuration = measuredDuration;
     if (extendStage >= 2 && song.part1AudioUrl) {
       try {
         const part1 = await downloadAudioBuffer(song.part1AudioUrl);
-        const stitched = postprocessAudioSegments([
-          part1.buffer,
-          downloaded.buffer,
-        ]);
+        const stitched = await crossfadeAudioSegments(
+          [part1.buffer, downloaded.buffer],
+          2.5
+        );
         finalBuffer = stitched.buffer;
         finalDuration = stitched.duration;
         await cleanupTemporaryPart1(targetUserId, songId);
