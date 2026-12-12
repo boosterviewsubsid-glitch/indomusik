@@ -306,13 +306,15 @@ export function IndoMusikStudio() {
         points?: number;
         simulated?: boolean;
         error?: string;
+        detail?: string;
       };
 
       if (!res.ok) {
         if (typeof data.points === "number") {
           setUser((prev) => ({ ...prev, points: data.points! }));
         }
-        throw new Error(data.error || "Gagal membuat lagu.");
+        fetchSongs();
+        throw new Error(data.error || data.detail || "Gagal membuat lagu.");
       }
 
       if (typeof data.points === "number") {

@@ -131,6 +131,11 @@ export function SongCard({
         </div>
 
         <p className="mt-1 line-clamp-1 text-xs text-zinc-400">{song.style}</p>
+        {isFailed && song.errorMessage && (
+          <p className="mt-1 line-clamp-2 text-[11px] text-rose-400">
+            {song.errorMessage}
+          </p>
+        )}
 
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
           <span className="inline-flex items-center gap-1">

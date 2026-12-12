@@ -22,6 +22,62 @@ interface GenerateMusicBody {
   instrumental?: boolean;
 }
 
+function buildMiniMaxStylePrompt(rawStyle: string): string {
+  const cleaned = rawStyle.trim();
+  const enriched =
+    cleaned.length < 20
+      ? `${cleaned || "Modern Indonesian Pop"}, high quality studio production, rich instrumentation, clear vocals, rhythmic arrangement`
+      : cleaned;
+  return enriched.slice(0, 300);
+}
+
+function extractFalErrorMessage(err: unknown): string {
+  if (!err || typeof err !== "object") {
+    return String(err || "Kesalahan tidak diketahui dari fal.ai");
+  }
+  const falErr = err as {
+    status?: number;
+    message?: string;
+    body?: {
+      detail?: unknown;
+      message?: string;
+      error?: string;
+    };
+  };
+
+  const detail = falErr.body?.detail;
+  let detailStr = "";
+  if (typeof detail === "string") {
+    detailStr = detail;
+  } else if (Array.isArray(detail)) {
+    detailStr = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "msg" in item) {
+          const loc = Array.isArray((item as { loc?: unknown[] }).loc)
+            ? (item as { loc: unknown[] }).loc.join(".")
+            : "";
+          return loc
+            ? `${loc}: ${String((item as { msg: unknown }).msg)}`
+            : String((item as { msg: unknown }).msg);
+        }
+        return JSON.stringify(item);
+      })
+      .join("; ");
+  } else if (detail && typeof detail === "object") {
+    detailStr = JSON.stringify(detail);
+  }
+
+  const rawMsg =
+    detailStr ||
+    falErr.body?.message ||
+    falErr.body?.error ||
+    falErr.message ||
+    "Gagal menghubungi antrean fal.ai MiniMax Music.";
+
+  return falErr.status ? `fal.ai (${falErr.status}): ${rawMsg}` : rawMsg;
+}
+
 export async function POST(request: NextRequest) {
   let userUid = "guest-demo";
   let pointsDeducted = false;
@@ -128,7 +184,7 @@ export async function POST(request: NextRequest) {
       try {
         fal.config({ credentials: falApiKey });
 
-        const falPrompt = finalStyle.slice(0, 300);
+        const falPrompt = buildMiniMaxStylePrompt(finalStyle);
         const falLyricsPrompt = instrumental
           ? "[Instrumental]"
           : (finalLyrics || finalTitle).slice(0, 3000);
@@ -146,11 +202,11 @@ export async function POST(request: NextRequest) {
           newSong.externalId = queueResult.request_id;
         }
       } catch (providerErr) {
-        console.error("[API /api/music/generate] fal.ai gagal:", providerErr);
+        const falErrorDetail = extractFalErrorMessage(providerErr);
+        console.error("[API /api/music/generate] fal.ai gagal:", falErrorDetail, providerErr);
         await updateSongRecord(songId, {
           status: "failed",
-          errorMessage:
-            "Gagal menghubungi antrean fal.ai MiniMax Music. Poin telah dikembalikan.",
+          errorMessage: `${falErrorDetail} (10 poin dikembalikan)`,
         });
         const refundedPoints = await refundPointsAtomic(
           user.uid,
@@ -158,8 +214,8 @@ export async function POST(request: NextRequest) {
         );
         return NextResponse.json(
           {
-            error:
-              "Gagal memproses generasi musik di fal.ai. Poin Anda telah dikembalikan.",
+            error: `Gagal memproses musik — ${falErrorDetail}. Poin Anda (10 poin) telah dikembalikan.`,
+            detail: falErrorDetail,
             points: refundedPoints,
           },
           { status: 502 }
