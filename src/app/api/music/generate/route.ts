@@ -145,6 +145,8 @@ function extractErrorMessage(err: unknown, prefixLabel: string): string {
 function buildLyriaPrompt(options: {
   title: string;
   soundDescription: string;
+  dynamicsGuide: string;
+  mixingGuide: string;
   vocalGender: VocalGender;
   instrumental: boolean;
   lyrics: string;
@@ -175,7 +177,9 @@ function buildLyriaPrompt(options: {
       : "";
 
   return `Create a full studio-quality music track titled "${options.title}".
-Sound & Production: ${options.soundDescription}
+Sound & Instrumentation: ${options.soundDescription}
+Arrangement Dynamics: ${options.dynamicsGuide}
+Studio Mixing Balance: ${options.mixingGuide}
 ${vocalInstruction}${extendNote}${stageNote}
 
 ${
@@ -217,6 +221,8 @@ async function generateWithLyria3Pro(options: {
   geminiApiKey: string;
   title: string;
   soundDescription: string;
+  dynamicsGuide: string;
+  mixingGuide: string;
   vocalGender: VocalGender;
   instrumental: boolean;
   lyrics: string;
@@ -229,6 +235,8 @@ async function generateWithLyria3Pro(options: {
     const prompt = buildLyriaPrompt({
       title: options.title,
       soundDescription: options.soundDescription,
+      dynamicsGuide: options.dynamicsGuide,
+      mixingGuide: options.mixingGuide,
       vocalGender: options.vocalGender,
       instrumental: options.instrumental,
       lyrics: options.lyrics,
@@ -252,6 +260,8 @@ async function generateWithLyria3Pro(options: {
     buildLyriaPrompt({
       title: options.title,
       soundDescription: options.soundDescription,
+      dynamicsGuide: options.dynamicsGuide,
+      mixingGuide: options.mixingGuide,
       vocalGender: options.vocalGender,
       instrumental: options.instrumental,
       lyrics: part1Lyrics,
@@ -270,6 +280,8 @@ async function generateWithLyria3Pro(options: {
         buildLyriaPrompt({
           title: `${options.title} (Bagian 2)`,
           soundDescription: options.soundDescription,
+          dynamicsGuide: options.dynamicsGuide,
+          mixingGuide: options.mixingGuide,
           vocalGender: options.vocalGender,
           instrumental: options.instrumental,
           lyrics: part2Lyrics,
@@ -303,6 +315,8 @@ async function generateWithLyria3Pro(options: {
         buildLyriaPrompt({
           title: `${options.title} (Finale)`,
           soundDescription: options.soundDescription,
+          dynamicsGuide: options.dynamicsGuide,
+          mixingGuide: options.mixingGuide,
           vocalGender: options.vocalGender,
           instrumental: options.instrumental,
           lyrics: encoreLyrics,
@@ -507,6 +521,8 @@ export async function POST(request: NextRequest) {
           geminiApiKey,
           title: finalTitle,
           soundDescription: soundPrompt,
+          dynamicsGuide: preprocessed.dynamicsGuide,
+          mixingGuide: preprocessed.mixingGuide,
           vocalGender,
           instrumental,
           lyrics: finalLyrics,

@@ -57,6 +57,7 @@ export interface LyricsGenerationResult {
 
 export const MUSIC_STYLE_TAGS = [
   "Pop Indonesia",
+  "Dangdut Klasik",
   "Dangdut Koplo",
   "Lo-Fi Chill",
   "Rock Alternatif",

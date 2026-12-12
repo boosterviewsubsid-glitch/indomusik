@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { LyricsGenerationResult, TargetDuration } from "@/types/music";
+import { resolveGenreBlueprint } from "@/lib/genre-mapper";
 import { ensureSongStructure } from "@/lib/lyrics-structure";
 
 interface GenerateLyricsInput {
@@ -175,13 +176,18 @@ const FALLBACK_TEMPLATES: Array<{
 
 function buildSmartFallback(input: GenerateLyricsInput): LyricsGenerationResult {
   const promptLower = input.prompt.toLowerCase();
+  const blueprint = resolveGenreBlueprint(
+    `${input.style || ""} ${input.prompt || ""}`
+  );
+  const blueprintStylePrompt = input.instrumental
+    ? `${blueprint.subGenre}, ${blueprint.instruments}, ${blueprint.rhythmPattern}, ${blueprint.bpm}, pure instrumental melody, ${blueprint.mixingBalance}`
+    : `${blueprint.subGenre}, ${blueprint.instruments}, ${blueprint.rhythmPattern}, ${blueprint.bpm}, ${blueprint.vocalTechnique}, ${blueprint.mixingBalance}`;
+
   const matched =
     FALLBACK_TEMPLATES.find((tpl) =>
       tpl.keywords.some((kw) => promptLower.includes(kw))
     ) || {
-      stylePrompt:
-        input.style?.trim() ||
-        "Modern Indonesian Pop R&B, warm uplifting nocturnal groove, clean fingerpicked acoustic guitar, lush analog synth pads, subtle bamboo suling flute textures, crisp live drums, expressive male tenor vocals with smooth falsetto phrasing, polished studio mix, 102 BPM",
+      stylePrompt: input.style?.trim() || blueprintStylePrompt,
       titlePrefix: "Melodi Tentang",
       intro: "(Alunan gitar akustik dan synth pad yang hangat)",
       verse1: `Di bawah langit Nusantara yang luas membentang\nKuukir cerita tentang ${input.prompt.slice(0, 45) || "perjalanan kita"}\nSetiap nada membawa harapan yang baru\nMenyinari hari-hari yang terus melaju`,
